@@ -7,6 +7,7 @@ from argparse import RawDescriptionHelpFormatter
 from briefcase import __version__
 from briefcase.commands import (
     BuildCommand,
+    ConfigCommand,
     ConvertCommand,
     CreateCommand,
     DevCommand,
@@ -32,6 +33,7 @@ from .exceptions import (
 COMMANDS = [
     NewCommand,
     DevCommand,
+    ConfigCommand,
     ConvertCommand,
     CreateCommand,
     OpenCommand,
@@ -132,7 +134,9 @@ def parse_cmdline(args, console: Console | None = None):
         raise NoCommandError(parser.format_help())
 
     # Commands agnostic to the platform and format
-    if options.command == "convert":
+    if options.command == "config":
+        Command = ConfigCommand
+    elif options.command == "convert":
         Command = ConvertCommand
     elif options.command == "new":
         Command = NewCommand
