@@ -1,143 +1,57 @@
 from __future__ import annotations
 
 import argparse
-import re
-import sys
 from pathlib import Path
 
-if sys.version_info >= (3, 11):  # pragma: no-cover-if-lt-py311
-    import tomllib
-else:  # pragma: no-cover-if-gte-py311
-    import tomli as tomllib
-
 import tomli_w
-from platformdirs import PlatformDirs
 
 from briefcase.commands.base import BaseCommand
+from briefcase.config import (
+    global_user_config_path,
+    project_user_config_path,
+    read_user_config,
+)
 from briefcase.exceptions import BriefcaseConfigError
 
 _ALLOWED_KEYS = {
-    "author.name",
-    "author.email",
+    "author",
+    "author_email",
     "android.device",
     "iOS.device",
 }
 
-_AVD_RE = re.compile(r"^@[\w.-]+$")
-_EMULATOR_ID_RE = re.compile(r"^emulator-\d+$")
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_IOS_UDID_LIKE_RE = re.compile(r"^[0-9A-Fa-f-]{17,}$")
-_IOS_NAME_VER_RE = re.compile(r"^.+::iOS \d+\.\d+$")
-
-
-def normalize_key(key: str) -> str:
-    """Keep external keys case-sensitive; only trim whitespace."""
-    return (key or "").strip()
-
 
 def validate_key(key: str, value: str) -> None:
-    key = (key or "").strip()
-    v = (value or "").strip()
-    if not v:
-        raise BriefcaseConfigError(f"Value for {key} cannot be empty.")
+    """Validate a configuration key/value pair.
+
+    :param key: The dotted configuration key (e.g., ``android.device``).
+    :param value: The value to assign.
+    :raises BriefcaseConfigError: If the key is unknown, the value is empty, or the
+        ``?`` sentinel is used for a key that does not support it.
+    """
+
+    if not value:
+        raise BriefcaseConfigError(f"Value for {key!r} cannot be empty.")
 
     if key not in _ALLOWED_KEYS:
         raise BriefcaseConfigError(
-            f"Unknown configuration key: {key}. Allowed keys: {', '.join(sorted(_ALLOWED_KEYS))}"
+            f"Unknown configuration key: {key!r}. "
+            f"Allowed keys: {', '.join(sorted(_ALLOWED_KEYS))}"
         )
 
-    # '?' sentinel is only allowed for device/identity keys
-    if v == "?":
-        if key in {
-            "android.device",
-            "iOS.device",
-        }:
-            return
-        raise BriefcaseConfigError("The '?' sentinel is only allowed for device keys")
-
-    if key == "android.device":
-        if v.startswith("@"):
-            if _AVD_RE.match(v):
-                return
-            raise BriefcaseConfigError(
-                "android.device AVD name must start with '@' e.g '@Pixel_5' "
-            )
-        if _EMULATOR_ID_RE.match(v):
-            return
-        raise BriefcaseConfigError(
-            "Invalid android.device AVD name. Use '@NAME' with letters/digits/underscore only (no spaces), e.g. '@Pixel_5'."
-        )
-
-    if key == "iOS.device":
-        # Accept UDID-like or "DeviceName::iOS X.Y"
-        if _IOS_UDID_LIKE_RE.match(v) or _IOS_NAME_VER_RE.match(v):
-            return
-        raise BriefcaseConfigError(
-            "Invalid iOS.device. Must be a device UDID or 'DeviceName::iOS X.Y'."
-        )
-
-    if key == "author.name":
-        return
-
-    if key == "author.email":
-        if not _EMAIL_RE.match(v):
-            raise BriefcaseConfigError("author.email must be a valid email address.")
-        return
-
-    return
-
-
-def scope_path(project_root: Path, is_global: bool) -> Path:
-    if is_global:
-        dirs = PlatformDirs("org.beeware.briefcase", "BeeWare")
-        return Path(dirs.user_config_dir) / "config.toml"
-    else:
-        assert project_root is not None
-        return project_root / ".briefcase" / "config.toml"
-
-
-def find_project_root(start: Path | None = None) -> Path:
-    """Resolve the Briefcase project root by TOML-parsing pyproject.toml and checking
-    for [tool.briefcase]."""
-    cur = (start or Path.cwd()).resolve()
-    for parent in [cur, *cur.parents]:
-        py = parent / "pyproject.toml"
-        if not py.exists():
-            continue
-        try:
-            with py.open("rb") as f:
-                data = tomllib.load(f)
-        except Exception:
-            continue
-        briefcase_tbl = data.get("tool", {}).get("briefcase")
-        if isinstance(briefcase_tbl, dict):
-            return parent
-    raise BriefcaseConfigError(
-        "Not a Briefcase project: no pyproject.toml with [tool.briefcase] found "
-        f"starting from {cur}"
-    )
-
-
-def read_toml(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    try:
-        with path.open("rb") as f:
-            return tomllib.load(f)
-    except tomllib.TOMLDecodeError as e:
-        raise BriefcaseConfigError(f"Invalid TOML in {path}: {e}") from e
-
-
-def normalize_briefcase_root(data: dict) -> dict:
-    """Accept files that either mirror [tool.briefcase] or store keys at root."""
-    if isinstance(data, dict) and "tool" in data:
-        tb = data.get("tool", {}).get("briefcase")
-        if isinstance(tb, dict):
-            return tb
-    return data or {}
+    # '?' is a Briefcase-wide sentinel meaning "ask me at runtime";
+    # only meaningful for keys that drive an interactive picker.
+    if value == "?" and key not in {"android.device", "iOS.device"}:
+        raise BriefcaseConfigError("The '?' sentinel is only allowed for device keys.")
 
 
 def write_toml(path: Path, data: dict) -> None:
+    """Write a dict to a TOML user config file.
+
+    :param path: The destination path.
+    :param data: The data to serialise.
+    :raises BriefcaseConfigError: If the file cannot be written.
+    """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("wb") as f:
@@ -147,6 +61,12 @@ def write_toml(path: Path, data: dict) -> None:
 
 
 def get_config(d: dict, dotted: str):
+    """Retrieve a value from a nested dict using a dotted key path.
+
+    :param d: The dictionary to traverse.
+    :param dotted: The dotted key path (e.g., ``android.device``).
+    :returns: The value at the path, or ``None`` if not found.
+    """
     cur = d
     for part in dotted.split("."):
         if not isinstance(cur, dict) or part not in cur:
@@ -155,19 +75,33 @@ def get_config(d: dict, dotted: str):
     return cur
 
 
-def set_config(d: dict, dotted: str, value):
+def set_config(d: dict, dotted: str, value) -> dict:
+    """Set a value in a nested dict using a dotted key path.
+
+    :param d: The dictionary to mutate.
+    :param dotted: The dotted key path (e.g., ``android.device``).
+    :param value: The value to set.
+    :returns: The mutated dictionary.
+    :raises BriefcaseConfigError: If an intermediate key is not a table.
+    """
     cur = d
     parts = dotted.split(".")
     for p in parts[:-1]:
         nxt = cur.setdefault(p, {})
         if not isinstance(nxt, dict):
-            raise BriefcaseConfigError(f"Cannot set '{dotted}': '{p}' is not a table")
+            raise BriefcaseConfigError(f"Cannot set {dotted!r}: {p!r} is not a table.")
         cur = nxt
     cur[parts[-1]] = value
     return d
 
 
 def unset_config(d: dict, dotted: str) -> bool:
+    """Remove a key from a nested dict using a dotted key path.
+
+    :param d: The dictionary to mutate.
+    :param dotted: The dotted key path (e.g., ``android.device``).
+    :returns: ``True`` if the key was present and removed, ``False`` otherwise.
+    """
     cur = d
     parts = dotted.split(".")
     for p in parts[:-1]:
@@ -178,18 +112,22 @@ def unset_config(d: dict, dotted: str) -> bool:
 
 
 class ConfigCommand(BaseCommand):
-    """Command to modify Briefcase configuration settings.
+    """Configure per-project or global user settings.
 
-    Allows setting of individual configuration keys within either a project-level or
-    global configuration file. Useful for scripting or user-driven configuration outside
-    of interactive prompts.
+    Reads and writes ``<project>/.briefcase/config.toml`` for project-level settings
+    and a platform-appropriate path for global settings. The file format mirrors the
+    ``[tool.briefcase]`` section of ``pyproject.toml`` (no wrapper required).
     """
 
+    cmd_line = "briefcase config"
     command = "config"
-    platform = None
+    platform = "all"
     output_format = ""
-    description = "Configure per-project or global user configurations"
-    help = "Configure per-project or global settings"
+    description = "Configure per-project or global user settings"
+
+    def parse_config(self, filename, overrides):
+        """The config command operates on user-level config; pyproject.toml is not
+        loaded here."""
 
     def add_options(self, parser: argparse.ArgumentParser) -> None:
         super().add_options(parser)
@@ -198,18 +136,25 @@ class ConfigCommand(BaseCommand):
             "--global",
             dest="global_scope",
             action="store_true",
-            help="Use global per-user config",
+            help="Use the global per-user config (instead of the project-level config)",
         )
 
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument(
-            "--get", metavar="KEY", help="Print a value from the chosen scope"
+            "--get",
+            metavar="KEY",
+            help="Print a value from the chosen scope",
         )
         mode.add_argument(
-            "--unset", metavar="KEY", help="Remove a key from the chosen scope"
+            "--unset",
+            metavar="KEY",
+            help="Remove a key from the chosen scope",
         )
         mode.add_argument(
-            "--list", action="store_true", help="List the chosen scope's config"
+            "--list",
+            action="store_true",
+            dest="do_list",
+            help="List the current configuration",
         )
 
         parser.add_argument(
@@ -217,88 +162,118 @@ class ConfigCommand(BaseCommand):
             nargs="?",
             help="Key to set (dotted path, e.g., android.device)",
         )
-        parser.add_argument("value", nargs="?", help="Value to set (string)")
+        parser.add_argument("value", nargs="?", help="Value to set")
+
+    def _project_config_path(self) -> Path:
+        """The path to the per-project user config file.
+
+        :returns: Path to `.briefcase/config.toml` under the project root.
+        :raises BriefcaseConfigError: If the project root has no `pyproject.toml`.
+        """
+        if not (self.base_path / "pyproject.toml").exists():
+            raise BriefcaseConfigError(
+                f"Not a Briefcase project: no pyproject.toml found in {self.base_path}"
+            )
+        return project_user_config_path(self.base_path)
 
     def __call__(self, app=None, **options):
         is_global = bool(options.get("global_scope", False))
+        path = global_user_config_path() if is_global else self._project_config_path()
 
-        # Resolve the config path
-        if is_global:
-            project_root = None
-            path = scope_path(project_root, is_global=True)
-        else:
-            project_root = find_project_root()
-            path = scope_path(project_root, is_global=False)
-
-        key = options.get("key")
-        value = options.get("value")
         get_key = options.get("get")
         unset_key = options.get("unset")
-        do_list = bool(options.get("list"))
+        do_list = bool(options.get("do_list"))
+        key = options.get("key")
+        value = options.get("value")
 
-        # Validate exactly one operation
-        op_count = sum(
-            bool(x) for x in [get_key, unset_key, do_list, (key and value is not None)]
-        )
+        set_op = key is not None and value is not None
+        op_count = sum([bool(get_key), bool(unset_key), do_list, set_op])
+
         if op_count == 0:
             raise BriefcaseConfigError(
-                "No operation. Use one: --get KEY | --unset KEY | --list | KEY VALUE"
+                "No operation specified. Use one of: --get KEY, --unset KEY, --list,"
+                " or KEY VALUE."
             )
         if op_count > 1:
             raise BriefcaseConfigError(
-                "Multiple operations. Use only one: --get KEY | --unset KEY | --list | KEY VALUE"
+                "Specify only one operation: --get KEY, --unset KEY, --list, "
+                "or KEY VALUE."
             )
 
-        data = normalize_briefcase_root(read_toml(path))
+        data = read_user_config(path)
 
-        # GET
         if get_key:
-            result = get_config(data, get_key)
-            if result is None:
-                self.console.warning(f"{get_key} not set in {path}")
-            else:
-                self.console.print(f"{result}")
-            return
+            return self._do_get(data, get_key, path)
 
-        # UNSET
         if unset_key:
-            if unset_config(data, unset_key):
-                write_toml(path, data)
-                self.console.info(f"Unset {unset_key} in {path}")
-            else:
-                self.console.warning(f"{unset_key} not present in {path}")
-            return
+            return self._do_unset(data, unset_key, path)
 
-        # LIST
         if do_list:
-            if not data:
-                self.console.info(f"(empty)  [{path}]")
-            else:
-                self.console.print(tomli_w.dumps(data).rstrip())
-                self.console.print(f"# file: {path}")
-            return
+            return self._do_list(data, path)
 
-        # SET
-        if key and value is not None:
-            key = (key or "").strip()
-            value = (value or "").strip()
+        return self._do_set(data, key, value, path, is_global)
 
-            parts = key.split(".")
-            if any(not p.strip() for p in parts):
-                raise BriefcaseConfigError(f"Invalid configuration key: {key}")
+    def _do_get(self, data: dict, key: str, path: Path) -> None:
+        """Print the value of a configuration key.
 
-            validate_key(key, value)
+        :param data: The current configuration data.
+        :param key: The dotted key path to retrieve.
+        :param path: The config file path (used in warning messages).
+        """
+        result = get_config(data, key)
+        if result is None:
+            self.console.warning(f"{key} not set in {path}")
+        else:
+            self.console.print(f"{result}")
 
-            set_config(data, key, value)
+    def _do_unset(self, data: dict, key: str, path: Path) -> None:
+        """Remove a configuration key and persist the result.
+
+        :param data: The current configuration data.
+        :param key: The dotted key path to remove.
+        :param path: The config file to update.
+        """
+        if unset_config(data, key):
             write_toml(path, data)
-            self.console.info(
-                f"Set {'global' if is_global else 'project'} config: {key} = {value}"
-            )
-            return
+            self.console.info(f"Unset {key} in {path}")
+        else:
+            self.console.warning(f"{key} not present in {path}")
 
-        raise BriefcaseConfigError(
-            "Invalid arguments for config command"
-        )  # pragma: no cover
+    def _do_list(self, data: dict, path: Path) -> None:
+        """List all configuration keys in the chosen scope.
+
+        :param data: The current configuration data.
+        :param path: The config file path (shown in the output header).
+        """
+        if not data:
+            self.console.info(f"(empty)  [{path}]")
+        else:
+            self.console.print(tomli_w.dumps(data).rstrip())
+            self.console.print(f"# file: {path}")
+
+    def _do_set(
+        self, data: dict, key: str, value: str, path: Path, is_global: bool
+    ) -> None:
+        """Set a configuration key and persist the result.
+
+        :param data: The current configuration data.
+        :param key: The dotted key path to set.
+        :param value: The value to assign.
+        :param path: The config file to update.
+        :param is_global: Whether this is the global config scope.
+        """
+        key = key.strip()
+        value = value.strip()
+
+        parts = key.split(".")
+        if any(not p.strip() for p in parts):
+            raise BriefcaseConfigError(f"Invalid configuration key: {key!r}")
+
+        validate_key(key, value)
+        set_config(data, key, value)
+        write_toml(path, data)
+        scope = "global" if is_global else "project"
+        self.console.info(f"Set {scope} config: {key} = {value}")
 
     def bundle_path(self, app):
         """A placeholder; Config command doesn't have a bundle path."""

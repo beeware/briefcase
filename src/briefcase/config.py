@@ -17,6 +17,7 @@ from build.util import project_wheel_metadata
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.utils import InvalidName, canonicalize_name
 from packaging.version import InvalidVersion, Version
+from platformdirs import PlatformDirs
 
 from briefcase.debuggers.base import BaseDebugger
 from briefcase.platforms import get_output_formats, get_platforms
@@ -790,6 +791,78 @@ def merge_config(config, data):
     config.update(data)
 
 
+def global_user_config_path() -> Path:
+    """The path to the global (per-user) configuration file.
+
+    :returns: Path to `config.toml` in the platform's user config directory.
+    """
+    dirs = PlatformDirs("org.beeware.briefcase", "BeeWare")
+    return Path(dirs.user_config_dir) / "config.toml"
+
+
+def project_user_config_path(project_root: Path) -> Path:
+    """The path to a project's user configuration file.
+
+    :param project_root: The Briefcase project root.
+    :returns: Path to `config.toml` in the project's `.briefcase` directory.
+    """
+    return project_root / ".briefcase" / "config.toml"
+
+
+def read_user_config(path: Path) -> dict:
+    """Read a user-level configuration file.
+
+    The file is expected to be TOML, structured exactly like the contents of a
+    ``[tool.briefcase]`` section in ``pyproject.toml`` (e.g., it may contain
+    ``author``, ``iOS``, ``android`` subtables).
+
+    :param path: Path to a user configuration TOML file.
+    :returns: The parsed configuration as a dictionary; an empty dict if the
+        file does not exist.
+    :raises BriefcaseConfigError: If the file is not valid TOML, or includes a
+        ''[tool.briefcase]'' header.
+    """
+    if not path.exists():
+        return {}
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise BriefcaseConfigError(
+            f"Invalid TOML in user configuration {path}: {e}"
+        ) from e
+    tool = data.get("tool")
+    if isinstance(tool, dict) and isinstance(tool.get("briefcase"), dict):
+        raise BriefcaseConfigError(
+            f"User configuration {path} must not include a [tool.briefcase] "
+            "header; its contents are the configuration."
+        )
+
+    return data
+
+
+def load_user_config(project_root: Path | None) -> dict:
+    """Load and merge the global and per-project user configuration files.
+
+    Per-project user config takes precedence over global user config. The
+    resulting dict has the same shape as a ``[tool.briefcase]`` table, so it
+    can be used as the starting point that ``parse_config`` merges
+    ``pyproject.toml`` over.
+
+    :param project_root: The Briefcase project root. If ``None``, only the
+        global user configuration is loaded.
+    :returns: The merged user configuration dictionary.
+    """
+    user_config = read_user_config(global_user_config_path())
+
+    if project_root is not None:
+        merge_config(
+            user_config, read_user_config(project_user_config_path(project_root))
+        )
+
+    return user_config
+
+
 def get_license_from_text(license_text: str, default: str | None = None) -> str | None:
     """Infer the SPDX license identifier from the text of a license file.
 
@@ -1412,7 +1485,13 @@ def handle_deprecated_author_config(global_config, console):
     )
 
 
-def parse_config(config_file: Path, platform, output_format, console):
+def parse_config(
+    config_file: Path,
+    platform,
+    output_format,
+    console,
+    user_config: dict | None = None,
+):
     """Parse the briefcase section of the pyproject.toml configuration file.
 
     This method only does basic structural parsing of the TOML, looking for,
@@ -1437,6 +1516,9 @@ def parse_config(config_file: Path, platform, output_format, console):
     :param platform: The platform being targeted
     :param output_format: The output format
     :param console: The console to use for any output or logging.
+    :param user_config: A dictionary of user-level configuration with the same
+        shape as a ``[tool.briefcase]`` section. These values are used as
+        defaults, with ``pyproject.toml`` taking precedence.
     :returns: A dictionary of configuration data. The top level dictionary is
         keyed by the names of the apps that are declared; each value is
         itself the configuration data merged from global, app, platform and
@@ -1450,9 +1532,27 @@ def parse_config(config_file: Path, platform, output_format, console):
         raise BriefcaseConfigError(f"Invalid pyproject.toml: {e}") from e
 
     try:
-        global_config = pyproject["tool"]["briefcase"]
+        pyproject_briefcase = pyproject["tool"]["briefcase"]
     except KeyError as e:
         raise BriefcaseConfigError("No tool.briefcase section in pyproject.toml") from e
+
+    # For consistent results, sort the platforms and formats
+    all_platforms = sorted(get_platforms().keys())
+    all_formats = sorted(get_output_formats(platform).keys())
+
+    # The user config sits underneath pyproject.toml. It can contain platform
+    # tables (e.g., `[android]`); keep only the table for the platform being
+    # targeted, and flatten it, *before* merging pyproject.toml over the top,
+    # so that anything pyproject.toml defines still takes precedence.
+    global_config = copy.deepcopy(user_config or {})
+    user_platform_data = None
+    for p in all_platforms:
+        platform_block = global_config.pop(p, None)
+        if p == platform:
+            user_platform_data = platform_block
+    if user_platform_data:
+        merge_config(global_config, user_platform_data)
+    merge_config(global_config, pyproject_briefcase)
 
     # Must run before the PEP 621 merge, so the coerced `authors` value takes
     # precedence over any `[project]` definition.
@@ -1470,10 +1570,6 @@ def parse_config(config_file: Path, platform, output_format, console):
         pass
 
     warn_invalid_legacy_project_name(global_config, console)
-
-    # For consistent results, sort the platforms and formats
-    all_platforms = sorted(get_platforms().keys())
-    all_formats = sorted(get_output_formats(platform).keys())
 
     try:
         all_apps = global_config.pop("app")
