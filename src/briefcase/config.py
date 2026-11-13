@@ -813,14 +813,14 @@ def read_user_config(path: Path) -> dict:
     """Read a user-level configuration file.
 
     The file is expected to be TOML, structured exactly like the contents of a
-    ``[tool.briefcase]`` section in ``pyproject.toml`` (e.g., it may contain
-    ``author``, ``iOS``, ``android`` subtables).
+    `[tool.briefcase]` section in `pyproject.toml` (e.g., it may contain
+    `author`, `iOS`, `android` subtables).
 
     :param path: Path to a user configuration TOML file.
     :returns: The parsed configuration as a dictionary; an empty dict if the
         file does not exist.
     :raises BriefcaseConfigError: If the file is not valid TOML, or includes a
-        ''[tool.briefcase]'' header.
+        `[tool.briefcase]` header.
     """
     if not path.exists():
         return {}
@@ -845,11 +845,11 @@ def load_user_config(project_root: Path | None) -> dict:
     """Load and merge the global and per-project user configuration files.
 
     Per-project user config takes precedence over global user config. The
-    resulting dict has the same shape as a ``[tool.briefcase]`` table, so it
-    can be used as the starting point that ``parse_config`` merges
-    ``pyproject.toml`` over.
+    resulting dict has the same shape as a `[tool.briefcase]` table, so it
+    can be used as the starting point that `parse_config` merges
+    `pyproject.toml` over.
 
-    :param project_root: The Briefcase project root. If ``None``, only the
+    :param project_root: The Briefcase project root. If `None`, only the
         global user configuration is loaded.
     :returns: The merged user configuration dictionary.
     """
@@ -1517,8 +1517,8 @@ def parse_config(
     :param output_format: The output format
     :param console: The console to use for any output or logging.
     :param user_config: A dictionary of user-level configuration with the same
-        shape as a ``[tool.briefcase]`` section. These values are used as
-        defaults, with ``pyproject.toml`` taking precedence.
+        shape as a `[tool.briefcase]` section. These values are used as
+        defaults, with `pyproject.toml` taking precedence.
     :returns: A dictionary of configuration data. The top level dictionary is
         keyed by the names of the apps that are declared; each value is
         itself the configuration data merged from global, app, platform and

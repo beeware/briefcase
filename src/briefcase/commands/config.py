@@ -24,10 +24,10 @@ _ALLOWED_KEYS = {
 def validate_key(key: str, value: str) -> None:
     """Validate a configuration key/value pair.
 
-    :param key: The dotted configuration key (e.g., ``android.device``).
+    :param key: The dotted configuration key (e.g., `android.device`).
     :param value: The value to assign.
     :raises BriefcaseConfigError: If the key is unknown, the value is empty, or the
-        ``?`` sentinel is used for a key that does not support it.
+        `?` sentinel is used for a key that does not support it.
     """
 
     if not value:
@@ -64,8 +64,8 @@ def get_config(d: dict, dotted: str):
     """Retrieve a value from a nested dict using a dotted key path.
 
     :param d: The dictionary to traverse.
-    :param dotted: The dotted key path (e.g., ``android.device``).
-    :returns: The value at the path, or ``None`` if not found.
+    :param dotted: The dotted key path (e.g., `android.device`).
+    :returns: The value at the path, or `None` if not found.
     """
     cur = d
     for part in dotted.split("."):
@@ -79,7 +79,7 @@ def set_config(d: dict, dotted: str, value) -> dict:
     """Set a value in a nested dict using a dotted key path.
 
     :param d: The dictionary to mutate.
-    :param dotted: The dotted key path (e.g., ``android.device``).
+    :param dotted: The dotted key path (e.g., `android.device`).
     :param value: The value to set.
     :returns: The mutated dictionary.
     :raises BriefcaseConfigError: If an intermediate key is not a table.
@@ -99,8 +99,8 @@ def unset_config(d: dict, dotted: str) -> bool:
     """Remove a key from a nested dict using a dotted key path.
 
     :param d: The dictionary to mutate.
-    :param dotted: The dotted key path (e.g., ``android.device``).
-    :returns: ``True`` if the key was present and removed, ``False`` otherwise.
+    :param dotted: The dotted key path (e.g., `android.device`).
+    :returns: `True` if the key was present and removed, `False` otherwise.
     """
     cur = d
     parts = dotted.split(".")
@@ -114,9 +114,9 @@ def unset_config(d: dict, dotted: str) -> bool:
 class ConfigCommand(BaseCommand):
     """Configure per-project or global user settings.
 
-    Reads and writes ``<project>/.briefcase/config.toml`` for project-level settings
+    Reads and writes `<project>/.briefcase/config.toml` for project-level settings
     and a platform-appropriate path for global settings. The file format mirrors the
-    ``[tool.briefcase]`` section of ``pyproject.toml`` (no wrapper required).
+    `[tool.briefcase]` section of `pyproject.toml` (no wrapper required).
     """
 
     cmd_line = "briefcase config"
