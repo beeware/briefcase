@@ -12,37 +12,80 @@ from briefcase.config import (
     read_user_config,
 )
 from briefcase.exceptions import BriefcaseConfigError
+from briefcase.platforms import get_output_formats
 
-_ALLOWED_KEYS = {
-    "author",
-    "author_email",
-    "android.device",
-    "iOS.device",
+# The keys that can be set in user configuration, grouped by platform. Keys in
+# the `None` group are top-level keys. A platform key can also be set for a
+# specific output format of that platform (e.g., `iOS.Xcode.device`).
+USER_CONFIG_KEYS = {
+    None: {"author", "author_email"},
+    "android": {"device"},
+    "iOS": {"device"},
 }
 
+# Keys that are only used before a project exists (e.g. by 'briefcase new'),
+# and can only be set in the global user configuration.
+GLOBAL_ONLY_KEYS = {"author", "author_email"}
 
-def validate_key(key: str, value: str) -> None:
+# Keys whose value Briefcase can ask the user to select interactively;
+# can accept '?' sentinel as a value.
+INTERACTIVE_KEYS = {"device"}
+
+
+def allowed_keys() -> list[str]:
+    """The keys that can be set in user configuration.
+    :returns: A sorted list of dotted keys (e.g., `android.device`).
+    """
+
+    return sorted(
+        name if platform is None else f"{platform}.{name}"
+        for platform, names in USER_CONFIG_KEYS.items()
+        for name in names
+    )
+
+
+def validate_key(key: str, value: str, is_global: bool) -> None:
     """Validate a configuration key/value pair.
+
+     A key can be a top-level key (e.g., `author`), a platform key (e.g.,
+    `iOS.device`), or a platform key for a specific output format (e.g.,
+    `iOS.Xcode.device`).
 
     :param key: The dotted configuration key (e.g., `android.device`).
     :param value: The value to assign.
-    :raises BriefcaseConfigError: If the key is unknown, the value is empty, or the
-        `?` sentinel is used for a key that does not support it.
+    :param is_global: Whether the key is being set in the global configuration.
+    :raises BriefcaseConfigError: If the key is unknown, the value is empty,
+    the key can only be set globally, or the `?` sentinel is used for a key that
+    does not support it.
     """
+    parts = key.split(".")
+    platform = parts[0] if len(parts) > 1 else None
+    name = parts[-1]
+
+    if (
+        len(parts) > 3
+        or name not in USER_CONFIG_KEYS.get(platform, set())
+        or (len(parts) == 3 and parts[1] not in get_output_formats(platform))
+    ):
+        raise BriefcaseConfigError(
+            f"Invalid configuration key: {key!r}. "
+            f"Allowed keys are: {', '.join(allowed_keys())}"
+        )
+
+    if key in GLOBAL_ONLY_KEYS and not is_global:
+        raise BriefcaseConfigError(
+            f"Configuration key {key!r} can only be set in the global configuration; "
+            "use --global."
+        )
 
     if not value:
         raise BriefcaseConfigError(f"Value for {key!r} cannot be empty.")
 
-    if key not in _ALLOWED_KEYS:
+    if value == "?" and name not in INTERACTIVE_KEYS:
         raise BriefcaseConfigError(
-            f"Unknown configuration key: {key!r}. "
-            f"Allowed keys: {', '.join(sorted(_ALLOWED_KEYS))}"
+            f"{key!r} doesn't support the '?' sentinel; "
+            "only interactive keys can use it."
         )
-
-    # '?' is a Briefcase-wide sentinel meaning "ask me at runtime";
-    # only meaningful for keys that drive an interactive picker.
-    if value == "?" and key not in {"android.device", "iOS.device"}:
-        raise BriefcaseConfigError("The '?' sentinel is only allowed for device keys.")
 
 
 def write_toml(path: Path, data: dict) -> None:
@@ -96,19 +139,25 @@ def set_config(d: dict, dotted: str, value) -> dict:
 
 
 def unset_config(d: dict, dotted: str) -> bool:
-    """Remove a key from a nested dict using a dotted key path.
+    """Remove a key from a nested dict using a dotted key path;
+    empty tables are also removed.
 
     :param d: The dictionary to mutate.
     :param dotted: The dotted key path (e.g., `android.device`).
     :returns: `True` if the key was present and removed, `False` otherwise.
     """
-    cur = d
-    parts = dotted.split(".")
-    for p in parts[:-1]:
-        if p not in cur or not isinstance(cur[p], dict):
-            return False
-        cur = cur[p]
-    return cur.pop(parts[-1], None) is not None
+    head, sep, rest = dotted.partition(".")
+    if not sep:
+        return d.pop(head, None) is not None
+
+    table = d.get(head)
+    if not isinstance(table, dict) or not unset_config(table, rest):
+        return False
+
+    # Remove the table if it's empty after unsetting the key
+    if not table:
+        del d[head]
+    return True
 
 
 class ConfigCommand(BaseCommand):
@@ -265,11 +314,7 @@ class ConfigCommand(BaseCommand):
         key = key.strip()
         value = value.strip()
 
-        parts = key.split(".")
-        if any(not p.strip() for p in parts):
-            raise BriefcaseConfigError(f"Invalid configuration key: {key!r}")
-
-        validate_key(key, value)
+        validate_key(key, value, is_global=is_global)
         set_config(data, key, value)
         write_toml(path, data)
         scope = "global" if is_global else "project"
