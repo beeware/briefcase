@@ -831,11 +831,22 @@ def read_user_config(path: Path) -> dict:
         raise BriefcaseConfigError(
             f"Invalid TOML in user configuration {path}: {e}"
         ) from e
+    except OSError as e:
+        raise BriefcaseConfigError(
+            f"Unable to read user configuration {path}: {e}"
+        ) from e
+
     tool = data.get("tool")
     if isinstance(tool, dict) and isinstance(tool.get("briefcase"), dict):
         raise BriefcaseConfigError(
             f"User configuration {path} must not include a [tool.briefcase] "
             "header; its contents are the configuration."
+        )
+
+    if "app" in data:
+        raise BriefcaseConfigError(
+            f"User configuration {path} must not include an [app] table; "
+            "app-specific settings can only be defined in pyproject.toml."
         )
 
     return data
@@ -1485,6 +1496,67 @@ def handle_deprecated_author_config(global_config, console):
     )
 
 
+def extract_platform_config(
+    config: dict,
+    platform: str,
+    output_format: str,
+    all_platforms: list[str],
+    all_formats: list[str],
+) -> dict | None:
+    """Extract the configuration for a specific platform and output format.
+
+    :param config: The configuration to process.
+    :param platform: The platform being targeted.
+    :param output_format: The output format being targeted.
+    :param all_platforms: The names of all supported platforms.
+    :param all_formats: The names of all supported output formats for 'platform'.
+    :returns: The configuration for the requested platform, including any
+        configuration for the requested output format; or `None` if there is no
+        configuration for the requested platform.
+    """
+    platform_data = None
+    for p in all_platforms:
+        try:
+            platform_block = config.pop(p)
+
+            if p == platform:
+                # If the platform matches the requested format, preserve
+                # it for later use.
+                platform_data = platform_block
+                merge_config(platform_data, platform_data)
+
+                # The platform configuration will contain a section
+                # for each configured output format. Iterate over all
+                # the output format of the platform, and remove these
+                # output format configurations. Keep a copy of the output
+                # format configuration if it matches the requested output
+                # format, and merge it into the platform's configuration.
+                format_data = None
+                for f in all_formats:
+                    try:
+                        format_block = platform_data.pop(f)
+
+                        if f == output_format:
+                            # If the output format matches the requested
+                            # one, preserve it.
+                            format_data = format_block
+
+                    except KeyError:
+                        pass
+
+                # If we found a specific configuration for the requested
+                # output format, add it to the platform configuration,
+                # overwriting any platform-level settings with format-level
+                # values.
+                if format_data:
+                    merge_config(platform_data, format_data)
+
+        except KeyError:
+            pass
+
+    return platform_data
+
+
 def parse_config(
     config_file: Path,
     platform,
@@ -1545,11 +1617,13 @@ def parse_config(
     # targeted, and flatten it, *before* merging pyproject.toml over the top,
     # so that anything pyproject.toml defines still takes precedence.
     global_config = copy.deepcopy(user_config or {})
-    user_platform_data = None
-    for p in all_platforms:
-        platform_block = global_config.pop(p, None)
-        if p == platform:
-            user_platform_data = platform_block
+    user_platform_data = extract_platform_config(
+        global_config,
+        platform=platform,
+        output_format=output_format,
+        all_platforms=all_platforms,
+        all_formats=all_formats,
+    )
     if user_platform_data:
         merge_config(global_config, user_platform_data)
     merge_config(global_config, pyproject_briefcase)
@@ -1585,45 +1659,13 @@ def parse_config(
         # and remove these platform configurations. Keep a copy of the platform
         # configuration if it matches the requested platform, and merge it
         # into the app's configuration
-        platform_data = None
-        for p in all_platforms:
-            try:
-                platform_block = app_data.pop(p)
-
-                if p == platform:
-                    # If the platform matches the requested format, preserve
-                    # it for later use.
-                    platform_data = platform_block
-                    merge_config(platform_data, platform_data)
-
-                    # The platform configuration will contain a section
-                    # for each configured output format. Iterate over all
-                    # the output format of the platform, and remove these
-                    # output format configurations. Keep a copy of the output
-                    # format configuration if it matches the requested output
-                    # format, and merge it into the platform's configuration.
-                    format_data = None
-                    for f in all_formats:
-                        try:
-                            format_block = platform_data.pop(f)
-
-                            if f == output_format:
-                                # If the output format matches the requested
-                                # one, preserve it.
-                                format_data = format_block
-
-                        except KeyError:
-                            pass
-
-                    # If we found a specific configuration for the requested
-                    # output format, add it to the platform configuration,
-                    # overwriting any platform-level settings with format-level
-                    # values.
-                    if format_data:
-                        merge_config(platform_data, format_data)
-
-            except KeyError:
-                pass
+        platform_data = extract_platform_config(
+            app_data,
+            platform=platform,
+            output_format=output_format,
+            all_platforms=all_platforms,
+            all_formats=all_formats,
+        )
 
         # Now construct the final configuration.
         # First, convert the requirement definition at the global level
