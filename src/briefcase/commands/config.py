@@ -18,45 +18,32 @@ from briefcase.platforms import get_output_formats
 # the `None` group are top-level keys. A platform key can also be set for a
 # specific output format of that platform (e.g., `iOS.Xcode.device`).
 USER_CONFIG_KEYS = {
-    None: {"author", "author_email"},
     "android": {"device"},
     "iOS": {"device"},
 }
 
-# Keys that are only used before a project exists (e.g. by 'briefcase new'),
-# and can only be set in the global user configuration.
-GLOBAL_ONLY_KEYS = {"author", "author_email"}
-
-# Keys whose value Briefcase can ask the user to select interactively;
-# can accept '?' sentinel as a value.
-INTERACTIVE_KEYS = {"device"}
-
 
 def allowed_keys() -> list[str]:
     """The keys that can be set in user configuration.
+
     :returns: A sorted list of dotted keys (e.g., `android.device`).
     """
-
     return sorted(
-        name if platform is None else f"{platform}.{name}"
+        f"{platform}.{name}"
         for platform, names in USER_CONFIG_KEYS.items()
         for name in names
     )
 
 
-def validate_key(key: str, value: str, is_global: bool) -> None:
+def validate_key(key: str, value: str) -> None:
     """Validate a configuration key/value pair.
 
-     A key can be a top-level key (e.g., `author`), a platform key (e.g.,
-    `iOS.device`), or a platform key for a specific output format (e.g.,
-    `iOS.Xcode.device`).
+    A key can be a platform key (e.g., `iOS.device`), or a platform key for a specific
+    output format (e.g., `iOS.Xcode.device`).
 
     :param key: The dotted configuration key (e.g., `android.device`).
     :param value: The value to assign.
-    :param is_global: Whether the key is being set in the global configuration.
-    :raises BriefcaseConfigError: If the key is unknown, the value is empty,
-    the key can only be set globally, or the `?` sentinel is used for a key that
-    does not support it.
+    :raises BriefcaseConfigError: If the key is unknown or the value is empty.
     """
     parts = key.split(".")
     platform = parts[0] if len(parts) > 1 else None
@@ -72,20 +59,8 @@ def validate_key(key: str, value: str, is_global: bool) -> None:
             f"Allowed keys are: {', '.join(allowed_keys())}"
         )
 
-    if key in GLOBAL_ONLY_KEYS and not is_global:
-        raise BriefcaseConfigError(
-            f"Configuration key {key!r} can only be set in the global configuration; "
-            "use --global."
-        )
-
     if not value:
         raise BriefcaseConfigError(f"Value for {key!r} cannot be empty.")
-
-    if value == "?" and name not in INTERACTIVE_KEYS:
-        raise BriefcaseConfigError(
-            f"{key!r} doesn't support the '?' sentinel; "
-            "only interactive keys can use it."
-        )
 
 
 def write_toml(path: Path, data: dict) -> None:
@@ -309,12 +284,12 @@ class ConfigCommand(BaseCommand):
         :param key: The dotted key path to set.
         :param value: The value to assign.
         :param path: The config file to update.
-        :param is_global: Whether this is the global config scope.
+        :param is_global: Whether the configuration is global or project-specific.
         """
         key = key.strip()
         value = value.strip()
 
-        validate_key(key, value, is_global=is_global)
+        validate_key(key, value)
         set_config(data, key, value)
         write_toml(path, data)
         scope = "global" if is_global else "project"
