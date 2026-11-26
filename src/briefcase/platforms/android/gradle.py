@@ -466,9 +466,16 @@ class GradleRunCommand(GradleMixin, RunCommand):
 
         :param app: The config object for the app
         :param device_or_avd: The device to target. If `None`, the user will
-            be asked to select a device. If `"auto"`, a default "beePhone"
-            device will be selected (and created if necessary).
+            be asked to select a device. If `"auto"`, the app's configured device
+            is used if one is set; otherwise, a default "beePhone" device
+            will be selected (and created if necessary).
         """
+
+        # If the user has requested "auto", use the app's configured device,
+        # if it has one.
+        if device_or_avd == "auto":
+            device_or_avd = getattr(app, "device", device_or_avd)
+
         device, name, avd = self.tools.android_sdk.select_target_device(device_or_avd)
 
         # If there's no device ID, that means the emulator isn't running.
