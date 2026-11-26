@@ -227,7 +227,6 @@ class BaseCommand(ABC):
             self.validate_locale()
 
         self.global_config = None
-        self.user_config: dict[str, Any] = {}
         self._briefcase_toml: dict[AppConfig, dict[str, Any]] = {}
 
     @property
@@ -1214,7 +1213,7 @@ any compatibility problems, and then add the compatibility declaration.
     def parse_config(self, filename, overrides):
         # Load user's global and per-project configuration; this is the
         # starting point that the pyproject.toml configuration is merged over.
-        self.user_config = load_user_config(self.base_path)
+        user_config = load_user_config(self.base_path)
 
         try:
             # Parse the content of the pyproject.toml file, extracting
@@ -1225,7 +1224,7 @@ any compatibility problems, and then add the compatibility declaration.
                 platform=self.platform,
                 output_format=self.output_format,
                 console=self.console,
-                user_config=self.user_config,
+                user_config=user_config,
             )
 
             # Create the global config
