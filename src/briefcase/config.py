@@ -814,7 +814,7 @@ def read_user_config(path: Path) -> dict:
 
     The file is expected to be TOML, structured exactly like the contents of a
     `[tool.briefcase]` section in `pyproject.toml` (e.g., it may contain
-    `author`, `iOS`, `android` subtables).
+    `iOS`, `android` subtables).
 
     :param path: Path to a user configuration TOML file.
     :returns: The parsed configuration as a dictionary; an empty dict if the
@@ -852,7 +852,7 @@ def read_user_config(path: Path) -> dict:
     return data
 
 
-def load_user_config(project_root: Path | None) -> dict:
+def load_user_config(project_root: Path) -> dict:
     """Load and merge the global and per-project user configuration files.
 
     Per-project user config takes precedence over global user config. The
@@ -860,16 +860,15 @@ def load_user_config(project_root: Path | None) -> dict:
     can be used as the starting point that `parse_config` merges
     `pyproject.toml` over.
 
-    :param project_root: The Briefcase project root. If `None`, only the
-        global user configuration is loaded.
+    :param project_root: The Briefcase project root.
     :returns: The merged user configuration dictionary.
     """
     user_config = read_user_config(global_user_config_path())
 
-    if project_root is not None:
-        merge_config(
-            user_config, read_user_config(project_user_config_path(project_root))
-        )
+    merge_config(
+        user_config,
+        read_user_config(project_user_config_path(project_root)),
+    )
 
     return user_config
 
