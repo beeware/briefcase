@@ -160,7 +160,7 @@ The only time `sources` is *not* required is if you are is [packaging an externa
 
 #### `accent_color`
 
-A hexadecimal RGB color value (e.g., `#D81B60`) for a subtle secondary color to be used throughout an application to call attention to key elements. This setting is only used if the platform allows color modification, otherwise it is ignored.
+A hexadecimal RGB color value (e.g., `#D81B60`) for a subtle secondary color to be used throughout an application to call attention to key elements. This setting is only used if the platform allows color modification, otherwise it is ignored. On Android, it can also be a table of `day` and `night` colors; see [Android colors][android-colors] for details.
 
 #### `allow_subprocesses`
 
@@ -274,11 +274,11 @@ A string describing the minimum OS version that the generated app will support. 
 
 #### `primary_color`
 
-A hexadecimal RGB color value (e.g., `#008577`) to use as the primary color for the application. This setting is only used if the platform allows color modification, otherwise it is ignored.
+A hexadecimal RGB color value (e.g., `#008577`) to use as the primary color for the application. This setting is only used if the platform allows color modification, otherwise it is ignored. On Android, it can also be a table of `day` and `night` colors; see [Android colors][android-colors] for details.
 
 #### `primary_color_dark`
 
-A hexadecimal RGB color value (e.g., `#008577`) used alongside the primary color. This setting is only used if the platform allows color modification, otherwise it is ignored.
+A hexadecimal RGB color value (e.g., `#008577`) used alongside the primary color. This setting is only used if the platform allows color modification, otherwise it is ignored. On Android, it can also be a table of `day` and `night` colors; see [Android colors][android-colors] for details.
 
 #### `requirement_installer_args`
 

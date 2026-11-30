@@ -110,7 +110,7 @@ The icon will also be used to populate the splash screen. You can specify a back
 
 Android projects do not support installer images.
 
-## Colors
+## Colors  { #android-colors }
 
 Android allows for some customization of the colors used by your app:
 
@@ -249,13 +249,15 @@ The base theme for the application. Defaults to `Theme.Material3.DayNight`, whic
 
 ### `build_gradle_dependencies`
 
-The list of libraries that should be linked into the Android application. Each library should be a versioned Maven package specifier. If unspecified, three libraries will be linked into the app:
+The list of libraries that should be linked into the Android application, in addition to `androidx.appcompat:appcompat` and `com.google.android.material:material`, which are always linked. Each library should be a versioned Maven package specifier.
+
+If this setting isn't defined, Briefcase will display a warning, and link the libraries that Android apps used by default in Briefcase 0.3.16 and earlier:
 
 * `androidx.appcompat:appcompat:1.0.2`
 * `androidx.constraintlayout:constraintlayout:1.1.3`
 * `androidx.swiperefreshlayout:swiperefreshlayout:1.1.0`
 
-The `androidx.appcompat:appcompat` and `com.google.android.material:material` libraries are always linked, whether or not this setting is specified.
+Some Toga widgets need additional libraries. New Toga projects list these libraries as comments in this setting, so you can enable the ones your app uses.
 
 ### `build_gradle_extra_content`
 
@@ -317,7 +319,7 @@ will result in an `AndroidManifest.xml` declaration of:
 
 ### `primary_text_color`
 
-A hexadecimal RGB color value for text and icons drawn on the primary color, such as button labels. Like the other [colors](#colors), it can also be a table of `day` and `night` colors. Defaults to `#FFFFFF`.
+A hexadecimal RGB color value for text and icons drawn on the primary color, such as button labels. Like the other [colors][android-colors], it can also be a table of `day` and `night` colors. Defaults to `#FFFFFF`.
 
 ### `target_os_version`
 
