@@ -116,9 +116,18 @@ Android allows for some customization of the colors used by your app:
 
 * [`base_theme`][] is used to set the base Android theme.
 * [`accent_color`][] is used as a subtle highlight throughout your app to call attention to key elements. It's used on things like form labels and inputs.
-* [`primary_color`][] is the main branding color of the app and is used to color the app bar in the main window.
+* [`primary_color`][] is the main branding color of the app. Material 3 themes (the default) use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
 * [`primary_color_dark`][] is used alongside the primary color to color the status bar at the top of the screen.
+* [`primary_text_color`][] is the color of text and icons drawn on the primary color, such as button labels.
 * [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
+
+[`accent_color`][], [`primary_color`][], [`primary_color_dark`][] and [`primary_text_color`][] can each be a single color, used in both light and dark mode, or a table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
+
+```toml
+primary_color = { day = "#5B2A8C", night = "#D4BBFF" }
+```
+
+Material 3 dark themes expect a lighter primary color than light themes do.
 
 ## Additional options
 
@@ -234,7 +243,7 @@ Additional content that will be added verbatim just before the closing `</activi
 
 ### `base_theme`
 
-The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`
+The base theme for the application. Defaults to `Theme.Material3.DayNight`, which follows the device's light or dark mode.
 
 <a name="android.build_gradle_dependencies"><!-- needed for compatibility with 0.3.25 docs build -->
 
@@ -245,6 +254,8 @@ The list of libraries that should be linked into the Android application. Each l
 * `androidx.appcompat:appcompat:1.0.2`
 * `androidx.constraintlayout:constraintlayout:1.1.3`
 * `androidx.swiperefreshlayout:swiperefreshlayout:1.1.0`
+
+The `androidx.appcompat:appcompat` and `com.google.android.material:material` libraries are always linked, whether or not this setting is specified.
 
 ### `build_gradle_extra_content`
 
@@ -303,6 +314,10 @@ will result in an `AndroidManifest.xml` declaration of:
 <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
 ```
+
+### `primary_text_color`
+
+A hexadecimal RGB color value for text and icons drawn on the primary color, such as button labels. Like the other [colors](#colors), it can also be a table of `day` and `night` colors. Defaults to `#FFFFFF`.
 
 ### `target_os_version`
 
