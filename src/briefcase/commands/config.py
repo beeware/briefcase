@@ -248,7 +248,7 @@ class ConfigCommand(BaseCommand):
         if result is None:
             self.console.warning(f"{key} not set in {path}")
         else:
-            self.console.print(f"{result}")
+            self.console.info(f"{result}")
 
     def _do_unset(self, data: dict, key: str, path: Path) -> None:
         """Remove a configuration key and persist the result.
@@ -272,8 +272,8 @@ class ConfigCommand(BaseCommand):
         if not data:
             self.console.info(f"(empty)  [{path}]")
         else:
-            self.console.print(tomli_w.dumps(data).rstrip())
-            self.console.print(f"# file: {path}")
+            self.console.info(tomli_w.dumps(data).rstrip())
+            self.console.info(f"# file: {path}")
 
     def _do_set(
         self, data: dict, key: str, value: str, path: Path, is_global: bool
@@ -286,8 +286,6 @@ class ConfigCommand(BaseCommand):
         :param path: The config file to update.
         :param is_global: Whether the configuration is global or project-specific.
         """
-        key = key.strip()
-        value = value.strip()
 
         validate_key(key, value)
         set_config(data, key, value)
