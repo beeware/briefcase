@@ -211,6 +211,7 @@ class ConfigCommand(BaseCommand):
         value = options.get("value")
 
         set_op = key is not None and value is not None
+        set_op = key is not None
         op_count = sum([bool(get_key), bool(unset_key), do_list, set_op])
 
         if op_count == 0:
@@ -223,6 +224,9 @@ class ConfigCommand(BaseCommand):
                 "Specify only one operation: --get KEY, --unset KEY, --list, "
                 "or KEY VALUE."
             )
+
+        if set_op and value is None:
+            raise BriefcaseConfigError(f"No value provided for {key!r}.")
 
         data = read_user_config(path)
 
