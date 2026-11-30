@@ -139,8 +139,9 @@ class ConfigCommand(BaseCommand):
     """Configure per-project or global user settings.
 
     Reads and writes `<project>/.briefcase/config.toml` for project-level settings
-    and a platform-appropriate path for global settings. The file format mirrors the
-    `[tool.briefcase]` section of `pyproject.toml` (no wrapper required).
+    and a platform-appropriate path for global settings. Settings are stored in
+    `[<platform>]` and `[<platform>.<format>]` tables (e.g., `[iOS]`), with no
+    `[tool.briefcase]` header.
     """
 
     cmd_line = "briefcase config"
@@ -210,7 +211,6 @@ class ConfigCommand(BaseCommand):
         key = options.get("key")
         value = options.get("value")
 
-        set_op = key is not None and value is not None
         set_op = key is not None
         op_count = sum([bool(get_key), bool(unset_key), do_list, set_op])
 
