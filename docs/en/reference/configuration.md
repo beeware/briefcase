@@ -20,12 +20,13 @@ The configuration sections are tool specific, and start with the prefix `tool.br
 
 The location of the `pyproject.toml` file is treated as the root of the project definition. Briefcase should be invoked in a directory that contains a `pyproject.toml` file, and all relative file path references contained in the `pyproject.toml` file will be interpreted relative to the directory that contains the `pyproject.toml` file.
 
-Changes to these options will not take effect until you run the appropriate `briefcase` command:
+Briefcase will detect changes to most of these settings, and will automatically re-run `briefcase create` in response. However, there are some settings that require an explicit command to trigger an update:
 
 - For [`sources`][], run `briefcase update`, or pass the `-u` option to `briefcase build` or `briefcase run`.
+- For [`test-sources`][], run `briefcase update --test`, or pass the `-u` option to `briefcase build --test` or `briefcase run --test`.
 - For [`requires`][], run `briefcase update -r`, or pass the `-r` option to `briefcase build` or `briefcase run`.
+- For [`test-requires`][], run `briefcase update --test -r`, or pass the `-r` option to `briefcase build --test` or `briefcase run --test`.
 - For [`icon`][] (including an [`document_type_id.icon`][icon] definition in a document type), run `briefcase update --update-resources`, or pass the `--update-resources` option to `briefcase build` or `briefcase run`.
-- For any other options, you'll need to re-run `briefcase create`.
 
 ## Configuration sections
 
