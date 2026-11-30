@@ -812,15 +812,16 @@ def project_user_config_path(project_root: Path) -> Path:
 def read_user_config(path: Path) -> dict:
     """Read a user-level configuration file.
 
-    The file is expected to be TOML, structured exactly like the contents of a
-    `[tool.briefcase]` section in `pyproject.toml` (e.g., it may contain
-    `iOS`, `android` subtables).
+    The file is TOML without the `[tool.briefcase]` header. It can
+    contain top-level settings, which apply to every app, and platform
+    subtables such as `iOS` or `android`. It cannot define apps; an `[app]`
+    table is only allowed in `pyproject.toml`.
 
     :param path: Path to a user configuration TOML file.
     :returns: The parsed configuration as a dictionary; an empty dict if the
         file does not exist.
     :raises BriefcaseConfigError: If the file is not valid TOML, or includes a
-        `[tool.briefcase]` header.
+        `[tool.briefcase]` header or an `[app]` table.
     """
     if not path.exists():
         return {}
@@ -852,25 +853,23 @@ def read_user_config(path: Path) -> dict:
     return data
 
 
-def load_user_config(project_root: Path) -> dict:
-    """Load and merge the global and per-project user configuration files.
+def load_user_config(project_root: Path) -> list[dict]:
+    """Load the global and per-project user configuration files.
 
-    Per-project user config takes precedence over global user config. The
-    resulting dict has the same shape as a `[tool.briefcase]` table, so it
-    can be used as the starting point that `parse_config` merges
-    `pyproject.toml` over.
+    The files are returned separately. Each file is resolved for the platform and output
+    format being targeted before it is merged; the per-project user config takes
+    precedence over the global user config regardless of the level at which each file
+    defines a setting; `parse_config` is responsible for merging the user configuration
+    with the `pyproject.toml` configuration.
 
     :param project_root: The Briefcase project root.
-    :returns: The merged user configuration dictionary.
+    :returns: The user configurations; first the global user config,
+    then the per-project user config.
     """
-    user_config = read_user_config(global_user_config_path())
-
-    merge_config(
-        user_config,
+    return [
+        read_user_config(global_user_config_path()),
         read_user_config(project_user_config_path(project_root)),
-    )
-
-    return user_config
+    ]
 
 
 def get_license_from_text(license_text: str, default: str | None = None) -> str | None:
@@ -1561,7 +1560,7 @@ def parse_config(
     platform,
     output_format,
     console,
-    user_config: dict | None = None,
+    user_configs: list[dict] | None = None,
 ):
     """Parse the briefcase section of the pyproject.toml configuration file.
 
@@ -1587,9 +1586,10 @@ def parse_config(
     :param platform: The platform being targeted
     :param output_format: The output format
     :param console: The console to use for any output or logging.
-    :param user_config: A dictionary of user-level configuration with the same
-        shape as a `[tool.briefcase]` section. These values are used as
-        defaults, with `pyproject.toml` taking precedence.
+    :param user_configs: The user-level configurations. Each one is resolved for
+    the targeted platform and output format before it is merged (per-project user config
+    takes precedence over the global user config). These values are used as defaults,
+    with `pyproject.toml` taking precedence.
     :returns: A dictionary of configuration data. The top level dictionary is
         keyed by the names of the apps that are declared; each value is
         itself the configuration data merged from global, app, platform and
@@ -1611,20 +1611,27 @@ def parse_config(
     all_platforms = sorted(get_platforms().keys())
     all_formats = sorted(get_output_formats(platform).keys())
 
-    # The user config sits underneath pyproject.toml. It can contain platform
-    # tables (e.g., `[android]`); keep only the table for the platform being
-    # targeted, and flatten it, *before* merging pyproject.toml over the top,
-    # so that anything pyproject.toml defines still takes precedence.
-    global_config = copy.deepcopy(user_config or {})
-    user_platform_data = extract_platform_config(
-        global_config,
-        platform=platform,
-        output_format=output_format,
-        all_platforms=all_platforms,
-        all_formats=all_formats,
-    )
-    if user_platform_data:
-        merge_config(global_config, user_platform_data)
+    # The user configs (global, then per-project) sit underneath
+    # pyproject.toml. Each can contain platform tables (e.g., `[android]`), so
+    # each one is resolved before it is merged: tables for other platforms are
+    # dropped, and the table for the targeted platform (and output format) is
+    # flattened into the top level. Because the resolved configs are merged in
+    # order, a per-project setting overrides a global one, regardless of the
+    # level at which each file defines it. pyproject.toml is merged last, so
+    # anything it defines takes precedence over both. The user configs are
+    # copied, so the caller's data isn't modified.
+    global_config = {}
+    for user_config in copy.deepcopy(user_configs or []):
+        user_platform_data = extract_platform_config(
+            user_config,
+            platform=platform,
+            output_format=output_format,
+            all_platforms=all_platforms,
+            all_formats=all_formats,
+        )
+        if user_platform_data:
+            merge_config(user_config, user_platform_data)
+        merge_config(global_config, user_config)
     merge_config(global_config, pyproject_briefcase)
 
     # Must run before the PEP 621 merge, so the coerced `authors` value takes

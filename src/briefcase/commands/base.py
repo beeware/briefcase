@@ -1213,7 +1213,7 @@ any compatibility problems, and then add the compatibility declaration.
     def parse_config(self, filename, overrides):
         # Load user's global and per-project configuration; this is the
         # starting point that the pyproject.toml configuration is merged over.
-        user_config = load_user_config(self.base_path)
+        user_configs = load_user_config(self.base_path)
 
         try:
             # Parse the content of the pyproject.toml file, extracting
@@ -1224,7 +1224,7 @@ any compatibility problems, and then add the compatibility declaration.
                 platform=self.platform,
                 output_format=self.output_format,
                 console=self.console,
-                user_config=user_config,
+                user_configs=user_configs,
             )
 
             # Create the global config
