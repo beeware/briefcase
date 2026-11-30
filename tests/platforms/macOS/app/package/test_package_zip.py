@@ -88,9 +88,12 @@ def test_zip_no_notarization(
     # by calling sign_app()
     assert package_command.sign_file.call_count == 0
 
+    # The app bundle has been copied to dist/ before notarization
+    assert (tmp_path / "base_path/dist/First App.app").exists()
+
     # Since we're not notarizing, the packaged archive was created.
     package_command.ditto_archive.assert_called_once_with(
-        tmp_path / "base_path/build/first-app/macos/app/First App.app",
+        tmp_path / "base_path/dist/First App.app",
         tmp_path / "base_path/dist/First App-0.0.1.app.zip",
     )
 

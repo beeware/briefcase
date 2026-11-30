@@ -21,12 +21,9 @@ def test_resume_notarize_app(
     sleep_zero,
 ):
     """Notarization of an app bundle can be resumed."""
-    # Copy the app bundle into dist, as done during initial zip packaging.
-    shutil.copytree(
-        tmp_path / "base_path/build/first-app/macos/app/First App.app",
-        tmp_path / "base_path/dist/First App.app",
-        symlinks=True,
-    )
+    # Create a mock of a submitted app
+    dist_app_path = tmp_path / "base_path/dist/First App.app"
+    dist_app_path.mkdir(parents=True, exist_ok=True)
 
     # Select a codesigning identity
     package_command.select_identity.return_value = sekrit_identity
@@ -438,32 +435,23 @@ def test_resume_notarize_pkg(
     (
         "packaging_format",
         "submission_name",
-        "dist_artefact",
         "use_installer",
         "delete_build",
     ),
     [
-        pytest.param("zip", "First App.app.zip", None, False, False, id="app"),
-        pytest.param(
-            "zip", "First App.app.zip", None, False, True, id="app-build-deleted"
-        ),
-        pytest.param(
-            "dmg", "First App-0.0.1.dmg", "First App-0.0.1.dmg", False, False, id="dmg"
-        ),
+        pytest.param("zip", "First App.app.zip", False, False, id="app"),
+        pytest.param("zip", "First App.app.zip", False, True, id="app-build-deleted"),
+        pytest.param("dmg", "First App-0.0.1.dmg", False, False, id="dmg"),
         pytest.param(
             "dmg",
-            "First App-0.0.1.dmg",
             "First App-0.0.1.dmg",
             False,
             True,
             id="dmg-build-deleted",
         ),
-        pytest.param(
-            "pkg", "First App-0.0.1.pkg", "First App-0.0.1.pkg", True, False, id="pkg"
-        ),
+        pytest.param("pkg", "First App-0.0.1.pkg", True, False, id="pkg"),
         pytest.param(
             "pkg",
-            "First App-0.0.1.pkg",
             "First App-0.0.1.pkg",
             True,
             True,
@@ -480,7 +468,6 @@ def test_resume_notarize_from_marker(
     sleep_zero,
     packaging_format,
     submission_name,
-    dist_artefact,
     use_installer,
     delete_build,
 ):
@@ -488,23 +475,17 @@ def test_resume_notarize_from_marker(
     # Set the packaging format, so the marker path can be determined.
     first_app_with_binaries.packaging_format = packaging_format
 
-    # For zip packaging, the .app bundle is copied into dist/ before notarization.
-    if packaging_format == "zip":
-        shutil.copytree(
-            tmp_path / "base_path/build/first-app/macos/app/First App.app",
-            tmp_path / "base_path/dist/First App.app",
-            symlinks=True,
-        )
-
     # Simulate a partially cleaned workspace by deleting the entire build directory.
     if delete_build:
         shutil.rmtree(tmp_path / "base_path/build")
 
-    # Create a pre-existing distribution artefact. A .zip is built from the app via
-    # ditto as part of finalization, so it doesn't need a pre-existing artefact.
-    if dist_artefact is not None:
+    # Create a pre-existing distribution artefact.
+    if packaging_format == "zip":
+        dist_app_path = tmp_path / "base_path/dist/First App.app"
+        dist_app_path.mkdir(parents=True, exist_ok=True)
+    else:
         create_file(
-            tmp_path / "base_path/dist" / dist_artefact,
+            tmp_path / "base_path/dist" / submission_name,
             "distribution file",
         )
 
@@ -647,7 +628,7 @@ def test_resume_notarize_from_marker(
     if packaging_format == "zip":
         staple_path = tmp_path / "base_path/dist/First App.app"
     else:
-        staple_path = tmp_path / "base_path/dist" / dist_artefact
+        staple_path = tmp_path / "base_path/dist" / submission_name
     package_command.tools.subprocess.run.assert_called_once_with(
         [
             "xcrun",
@@ -757,15 +738,11 @@ def test_resume_notarize_from_marker_explicit_identity(
 
 
 @pytest.mark.parametrize(
-    ("packaging_format", "submission_name", "dist_artefact", "use_installer"),
+    ("packaging_format", "submission_name", "use_installer"),
     [
-        pytest.param("zip", "First App.app.zip", None, False, id="app"),
-        pytest.param(
-            "dmg", "First App-0.0.1.dmg", "First App-0.0.1.dmg", False, id="dmg"
-        ),
-        pytest.param(
-            "pkg", "First App-0.0.1.pkg", "First App-0.0.1.pkg", True, id="pkg"
-        ),
+        pytest.param("zip", "First App.app.zip", False, id="app"),
+        pytest.param("dmg", "First App-0.0.1.dmg", False, id="dmg"),
+        pytest.param("pkg", "First App-0.0.1.pkg", True, id="pkg"),
     ],
 )
 def test_resume_notarize_from_marker_rejected(
@@ -776,24 +753,20 @@ def test_resume_notarize_from_marker_rejected(
     tmp_path,
     packaging_format,
     submission_name,
-    dist_artefact,
     use_installer,
 ):
     """If an auto-resumed notarization (read from the marker) is rejected, an error is
     raised and the marker is retained."""
-    if packaging_format == "zip":
-        shutil.copytree(
-            tmp_path / "base_path/build/first-app/macos/app/First App.app",
-            tmp_path / "base_path/dist/First App.app",
-            symlinks=True,
-        )
     # Set the packaging format, so the marker path can be determined.
     first_app_with_binaries.packaging_format = packaging_format
 
     # Create a pre-existing distribution artefact.
-    if dist_artefact is not None:
+    if packaging_format == "zip":
+        dist_app_path = tmp_path / "base_path/dist/First App.app"
+        dist_app_path.mkdir(parents=True, exist_ok=True)
+    else:
         create_file(
-            tmp_path / "base_path/dist" / dist_artefact,
+            tmp_path / "base_path/dist" / submission_name,
             "distribution file",
         )
 
@@ -1058,18 +1031,9 @@ def test_resume_notarize_app_dist_artefact_exists(
 ):
     """A *distribution* artefact of an app bundle will be cleaned up as part of resuming
     notarization."""
-    # Copy the app bundle into dist, as done during initial zip packaging.
-    shutil.copytree(
-        tmp_path / "base_path/build/first-app/macos/app/First App.app",
-        tmp_path / "base_path/dist/First App.app",
-        symlinks=True,
-    )
-
     # Create a pre-existing distribution artefact
-    create_file(
-        tmp_path / "base_path/dist/First App-0.0.1.app.zip",
-        "distribution file",
-    )
+    dist_app_path = tmp_path / "base_path/dist/First App.app"
+    dist_app_path.mkdir(parents=True, exist_ok=True)
 
     # Select a codesigning identity
     package_command.select_identity.return_value = sekrit_identity
@@ -1189,8 +1153,7 @@ def test_resume_notarize_app_dist_artefact_exists(
     )
 
     # As this is a .zip distribution, there's a finalization step to create the actual
-    # distribution artefact with ditto. The pre-existing artefact is preserved until
-    # ditto overwrites it.
+    # distribution artefact with ditto.
     package_command.ditto_archive.assert_called_once_with(
         tmp_path / "base_path/dist/First App.app",
         tmp_path / "base_path/dist/First App-0.0.1.app.zip",
@@ -1700,13 +1663,12 @@ def test_resume_no_wait_single_attempt(
     sleep_zero,
 ):
     """Resuming with --no-wait checks notarization status exactly once."""
-    shutil.copytree(
-        tmp_path / "base_path/build/first-app/macos/app/First App.app",
-        tmp_path / "base_path/dist/First App.app",
-        symlinks=True,
-    )
     package_command.select_identity.return_value = sekrit_identity
     package_command.ditto_archive = mock.MagicMock()
+
+    # Create a mock of a submitted app
+    dist_app_path = tmp_path / "base_path/dist/First App.app"
+    dist_app_path.mkdir(parents=True, exist_ok=True)
 
     submission_id = str(uuid.uuid4())
     package_command.tools.subprocess.parse_output.side_effect = [

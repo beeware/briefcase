@@ -1736,24 +1736,26 @@ password:
     ):
         """Package an .app bundle in a zip file.
 
-        If we're notarizing, this copies the .app bundle into the dist folder
-        and submits it for notarization, without creating the distribution zip
-        artefact yet. Notarization on a zip package is performed on the bare app,
-        so we can't complete packaging until notarization has completed. We call
-        ``finalize_package_zip()`` as part of completing zip notarization.
+        Copies the .app bundle into the dist folder. If the app is to be
+        notarized, a temporary zip will be created by the notarization process,
+        but that zip will be deleted after the notarization has been submitted,
+        and re-created when the notarization is completed.
+
+        If the app will not be notarized, the zip file will be created.
         """
+        dist_app_path = self.notarization_path(app)
+        with self.console.wait_bar("Copying app into dist folder..."):
+            dist_app_path.parent.mkdir(parents=True, exist_ok=True)
+            if dist_app_path.exists():
+                self.tools.shutil.rmtree(dist_app_path)
+            self.tools.shutil.copytree(
+                self.package_path(app),
+                dist_app_path,
+                # Ensure that symlinks are preserved in the duplication.
+                symlinks=True,
+            )
+
         if notarize_app:
-            dist_app_path = self.notarization_path(app)
-            with self.console.wait_bar("Copying app into dist folder..."):
-                dist_app_path.parent.mkdir(parents=True, exist_ok=True)
-                if dist_app_path.exists():
-                    self.tools.shutil.rmtree(dist_app_path)
-                self.tools.shutil.copytree(
-                    self.package_path(app),
-                    dist_app_path,
-                    # Ensure that symlinks are preserved in the duplication.
-                    symlinks=True,
-                )
             self.console.info(
                 f"Notarizing app using team ID {identity.team_id}...",
                 prefix=app.app_name,
@@ -1765,8 +1767,6 @@ password:
     def finalize_package_zip(self, app: FinalizedAppConfig):
         """Finalize the zip packaging process."""
         app_path = self.notarization_path(app)
-        if not app_path.exists():
-            app_path = self.package_path(app)
         # Build the final archive for distribution
         with self.console.wait_bar(
             f"Building final distribution archive for {app_path.name}..."
