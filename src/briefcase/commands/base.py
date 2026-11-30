@@ -1590,7 +1590,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         """
         return {}
 
-    def full_app_context(self, app: FinalizedAppConfig) -> dict[str:Any]:
+    def full_app_context(self, app: FinalizedAppConfig) -> dict[str, Any]:
         """Build the full application context.
 
         :returns: The template context used to generate the app.
@@ -1658,7 +1658,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                     if current_value != template_value:
                         self.console.warning(
                             f"Value for {key!r} has changed "
-                            f"(was: {template_value!r}; now {current_value!r})"
+                            f"(was {template_value!r}; now {current_value!r})"
                         )
                         changed = True
                     else:
