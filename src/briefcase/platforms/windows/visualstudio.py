@@ -21,6 +21,7 @@ from briefcase.platforms.windows import (
 
 class WindowsVisualStudioMixin(WindowsMixin):
     output_format = "VisualStudio"
+    app_template_hash = "sha1:1d411c16d3ec8e03768f54ed71a72c7d9aad04df"
 
     @property
     def packaging_root(self):
@@ -32,7 +33,6 @@ class WindowsVisualStudioMixin(WindowsMixin):
 
 class WindowsVisualStudioCreateCommand(WindowsVisualStudioMixin, WindowsCreateCommand):
     description = "Create and populate a Visual Studio project."
-    app_template_hash = "sha1:1d411c16d3ec8e03768f54ed71a72c7d9aad04df"
 
 
 class WindowsVisualStudioUpdateCommand(WindowsVisualStudioCreateCommand, UpdateCommand):

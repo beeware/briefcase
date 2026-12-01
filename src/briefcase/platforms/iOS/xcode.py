@@ -119,6 +119,7 @@ class iOSSigningIdentity:
 class iOSXcodePassiveMixin(iOSMixin):
     output_format = "Xcode"
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
+    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -174,6 +175,57 @@ class iOSXcodePassiveMixin(iOSMixin):
                 """,
             )
         )
+
+    def permissions_context(
+        self,
+        app: FinalizedAppConfig,
+        x_permissions: dict[str, str],
+    ):
+        """Additional template context for permissions.
+
+        :param app: The config object for the app
+        :param x_permissions: The dictionary of known cross-platform permission
+            definitions.
+        :returns: The template context describing permissions for the app.
+        """
+        # The collection of info.plist entries
+        info = {}
+
+        if x_permissions["bluetooth"]:
+            info["NSBluetoothAlwaysUsageDescription"] = x_permissions["bluetooth"]
+        if x_permissions["camera"]:
+            info["NSCameraUsageDescription"] = x_permissions["camera"]
+        if x_permissions["microphone"]:
+            info["NSMicrophoneUsageDescription"] = x_permissions["microphone"]
+
+        if x_permissions["fine_location"]:
+            info["NSLocationWhenInUseUsageDescription"] = x_permissions["fine_location"]
+            info["NSLocationDefaultAccuracyReduced"] = False
+        elif x_permissions["coarse_location"]:
+            info["NSLocationWhenInUseUsageDescription"] = x_permissions[
+                "coarse_location"
+            ]
+            info["NSLocationDefaultAccuracyReduced"] = True
+
+        if x_permissions["background_location"]:
+            if "NSLocationWhenInUseUsageDescription" not in info:
+                info["NSLocationWhenInUseUsageDescription"] = x_permissions[
+                    "background_location"
+                ]
+            info["NSLocationAlwaysAndWhenInUseUsageDescription"] = x_permissions[
+                "background_location"
+            ]
+            info["UIBackgroundModes"] = ["processing", "location"]
+
+        if x_permissions["photo_library"]:
+            info["NSPhotoLibraryAddUsageDescription"] = x_permissions["photo_library"]
+
+        # Override any info.plist entries with the platform specific definitions
+        info.update(getattr(app, "info", {}))
+
+        return {
+            "info": info,
+        }
 
 
 class iOSXcodeMixin(iOSXcodePassiveMixin):
@@ -596,7 +648,6 @@ or
 
 class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
     description = "Create and populate a iOS Xcode project."
-    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
 
     def support_package_url(self, support_revision: str) -> str:
         """The URL of the support package to use for apps of this type."""
@@ -610,57 +661,6 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
                 f"{self.python_version_tag}.{micro}/"
                 f"python-{self.python_version_tag}.{support_revision}-iOS-XCframework.tar.gz"
             )
-
-    def permissions_context(
-        self,
-        app: FinalizedAppConfig,
-        x_permissions: dict[str, str],
-    ):
-        """Additional template context for permissions.
-
-        :param app: The config object for the app
-        :param x_permissions: The dictionary of known cross-platform permission
-            definitions.
-        :returns: The template context describing permissions for the app.
-        """
-        # The collection of info.plist entries
-        info = {}
-
-        if x_permissions["bluetooth"]:
-            info["NSBluetoothAlwaysUsageDescription"] = x_permissions["bluetooth"]
-        if x_permissions["camera"]:
-            info["NSCameraUsageDescription"] = x_permissions["camera"]
-        if x_permissions["microphone"]:
-            info["NSMicrophoneUsageDescription"] = x_permissions["microphone"]
-
-        if x_permissions["fine_location"]:
-            info["NSLocationWhenInUseUsageDescription"] = x_permissions["fine_location"]
-            info["NSLocationDefaultAccuracyReduced"] = False
-        elif x_permissions["coarse_location"]:
-            info["NSLocationWhenInUseUsageDescription"] = x_permissions[
-                "coarse_location"
-            ]
-            info["NSLocationDefaultAccuracyReduced"] = True
-
-        if x_permissions["background_location"]:
-            if "NSLocationWhenInUseUsageDescription" not in info:
-                info["NSLocationWhenInUseUsageDescription"] = x_permissions[
-                    "background_location"
-                ]
-            info["NSLocationAlwaysAndWhenInUseUsageDescription"] = x_permissions[
-                "background_location"
-            ]
-            info["UIBackgroundModes"] = ["processing", "location"]
-
-        if x_permissions["photo_library"]:
-            info["NSPhotoLibraryAddUsageDescription"] = x_permissions["photo_library"]
-
-        # Override any info.plist entries with the platform specific definitions
-        info.update(getattr(app, "info", {}))
-
-        return {
-            "info": info,
-        }
 
     def create_app_environment(
         self,

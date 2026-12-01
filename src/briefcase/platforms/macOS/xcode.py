@@ -31,6 +31,7 @@ class macOSXcodeMixin(macOSMixin):
         "macOS applications require the Xcode command line "
         "tools, which are only available on macOS."
     )
+    app_template_hash = "sha1:aa98ef7183ba43f417ef82092c7ae049438967fd"
 
     def verify_tools(self):
         Xcode.verify(self.tools)
@@ -48,7 +49,6 @@ class macOSXcodeMixin(macOSMixin):
 
 class macOSXcodeCreateCommand(macOSXcodeMixin, macOSCreateMixin, CreateCommand):
     description = "Create and populate a macOS Xcode project."
-    app_template_hash = "sha1:aa98ef7183ba43f417ef82092c7ae049438967fd"
 
     def install_managed_python_env(
         self,

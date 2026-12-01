@@ -27,6 +27,8 @@ BeeWare's
 blobless
 BMP
 breakpoint
+Briefcase
+Briefcase's
 Bugfix
 Bugfixes
 CachyOS
@@ -36,6 +38,7 @@ CFBundleExecutable
 CFBundleTypeRole
 Chaquopy
 checkmarks
+CI
 cibuildwheel
 CLI
 cmd
@@ -74,6 +77,7 @@ Flatpak
 FlatPak
 Flatpaks
 fosstodon
+framework's
 Freedesktop
 FreeDesktop
 geolocation
@@ -92,9 +96,12 @@ HTTPS
 HTTPX
 IANA
 iCloud
+ID's
+identity's
 IDEs
 indygreg's
 installable
+installer's
 iOS
 iPadOS
 jarsigner
@@ -221,6 +228,8 @@ templated
 TestFlight
 Tk
 Tkinter
+Toga
+Toga's
 toml
 toolkits
 Toolset
