@@ -266,8 +266,7 @@ class CreateCommand(BaseCommand):
         }
 
         # Record the value of any context variables that were used by the
-        # template. Exclude variables that are known to be non-sensitive (i.e.,
-        # we know those values can be updated by a build).
+        # template.
         sensitive_variables = {
             k: v for k, v in app_context.items() if k in template_variables
         }
