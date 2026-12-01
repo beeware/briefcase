@@ -137,9 +137,6 @@ class CreateCommand(BaseCommand):
             default=argparse.SUPPRESS,
         )
 
-    # The expected commit hash of this platform's default template.
-    app_template_hash: str = "sha1:invalid - override on subclass"
-
     @property
     def app_template_url(self) -> str:
         """The URL for a cookiecutter repository to use when creating apps."""
@@ -238,14 +235,7 @@ class CreateCommand(BaseCommand):
         output_path = self.bundle_path(app).parent
         output_path.mkdir(parents=True, exist_ok=True)
 
-        # If the app defines a template hash, use it. Use the command's template
-        # hash if there's no template or branch override by the app.
-        if app.template_hash:
-            template_hash = app.template_hash
-        elif app.template is None and app.template_branch is None:
-            template_hash = self.app_template_hash
-        else:
-            template_hash = None
+        template_hash = self._app_template_hash(app)
 
         cached_template = self.generate_template(
             template=app.template or self.app_template_url,
@@ -267,19 +257,19 @@ class CreateCommand(BaseCommand):
 
         # Record the value of any context variables that were used by the
         # template.
-        sensitive_variables = {
-            k: v for k, v in app_context.items() if k in template_variables
-        }
+        sensitive_variables = {k: app_context.get(k, None) for k in template_variables}
         briefcase_toml_path = self.bundle_path(app) / "briefcase.toml"
         with briefcase_toml_path.open("rb") as f:
             briefcase_toml = tomllib.load(f)
 
-        # Preserve the Python and Briefcase version, plus the sensitive variables
-        briefcase_toml.setdefault("briefcase", {})
-        briefcase_toml["briefcase"]["python_version"] = (
-            self.tools.platform.python_version()
-        )
-        briefcase_toml["briefcase"]["briefcase_version"] = briefcase.__version__
+        # Record some significant state for Briefcase itself.
+        briefcase_state = briefcase_toml.get("briefcase", {})
+        briefcase_state["python_version"] = self.tools.platform.python_version()
+        briefcase_state["briefcase_version"] = briefcase.__version__
+        briefcase_state["template_hash"] = template_hash
+
+        # Preserve the Briefcase state and sensitive template variables.
+        briefcase_toml["briefcase"] = toml_safe(briefcase_state)
         briefcase_toml["context"] = toml_safe(sensitive_variables)
         with briefcase_toml_path.open("wb") as f:
             tomli_w.dump(briefcase_toml, f)

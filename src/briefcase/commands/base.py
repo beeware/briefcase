@@ -51,6 +51,8 @@ from briefcase.integrations.subprocess import Subprocess
 from briefcase.integrations.virtual_environment import VirtualEnvironmentManager
 from briefcase.platforms import get_output_formats, get_platforms
 
+TOML_SAFE_NONE = "<::NONE::>"
+
 
 def create_config(klass, config, msg):
     try:
@@ -151,7 +153,7 @@ def toml_safe(original):
     elif isinstance(original, (str, int, float, bool)):
         return original
     elif original is None:
-        return "<::NONE::>"
+        return TOML_SAFE_NONE
     else:
         return str(original)
 
@@ -177,6 +179,8 @@ class BaseCommand(ABC):
     platform_target_version: str | None = None
     # app properties that won't be exposed to the context
     hidden_app_properties: Collection[str] = {"permission"}
+    # The expected commit hash of this platform's default template.
+    app_template_hash: str = "sha1:invalid - override on subclass"
 
     def __init__(
         self,
@@ -1641,33 +1645,106 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
 
         return app_context
 
+    def _app_template_hash(self, app: FinalizedAppConfig) -> str | None:
+        """Return the template hash
+
+        If the app defines an explicit template hash, use it. Use the command's
+        template hash if there's no template or branch override by the app.
+
+        :return: The hash of the template that the app is currently configured
+            to use.
+        """
+        if app.template_hash:
+            template_hash = app.template_hash
+        elif app.template is None and app.template_branch is None:
+            template_hash = self.app_template_hash
+        else:
+            template_hash = None
+
+        return template_hash
+
     def app_context_changed(self, app: FinalizedAppConfig) -> bool:
         """Have any template-sensitive app properties changed?
+
+        This includes checking the Python version, and the template hash
+        that was used to generate the template.
 
         :returns: True if there have been any changes to app properties that
             would require a re-generation of the app template.
         """
         changed = False
+        briefcase_state = self.briefcase_toml(app).get("briefcase", None)
+        if briefcase_state is not None:
+            # Check if the Python version has changed
+            python_version = briefcase_state.get("python_version", None)
+            if python_version is None:
+                self.console.warning(
+                    "App did not preserve Python version when it was generated"
+                )
+                return True
+            else:
+                template_version = python_version.split(".")[:2]
+                current_version = self.tools.platform.python_version().split(".")[:2]
+                if template_version != current_version:
+                    self.console.warning(
+                        f"App was generated with Python {python_version}; "
+                        f"currently using Python {self.tools.platform.python_version()}"
+                    )
+                    return True
+                else:
+                    self.console.debug("Python version is the same")
+
+            # Check if the app template has changed
+            template_hash = briefcase_state.get("template_hash", None)
+            current_hash = self._app_template_hash(app)
+            if template_hash is None:
+                self.console.warning(
+                    "App did not preserve template hash when it was generated"
+                )
+                return True
+            elif template_hash == TOML_SAFE_NONE:
+                self.console.debug(
+                    "App did not use a template hash when it was generated"
+                )
+            elif current_hash is None:
+                self.console.warning(
+                    "App template no longer uses a hash; changes cannot be verified."
+                )
+                return True
+            elif current_hash != template_hash:
+                self.console.warning(
+                    "App template has changed (template hash "
+                    f"was {template_hash}; now {current_hash})."
+                )
+                return True
+            else:
+                self.console.debug("App template is the same")
+        else:
+            self.console.warning(
+                "App did not preserve Briefcase state when it was generated"
+            )
+            return True
+
         template_context = self.briefcase_toml(app).get("context", None)
         if template_context is not None:
             # Convert to the same TOML-safe form that is used for output.
             current_context = toml_safe(self.full_app_context(app))
             for key, template_value in template_context.items():
-                try:
-                    current_value = current_context[key]
-                    if current_value != template_value:
-                        self.console.warning(
+                current_value = current_context.get(key, TOML_SAFE_NONE)
+                if current_value != template_value:
+                    self.console.warning(
+                        (
                             f"Value for {key!r} has changed "
                             f"(was {template_value!r}; now {current_value!r})"
-                        )
-                        changed = True
-                    else:
-                        self.console.debug(f"Value for {key!r} has not changed")
-                except KeyError:
-                    self.console.warning(f"App no longer has a value for {key!r}")
+                        ).replace(f"{TOML_SAFE_NONE!r}", "undefined")
+                    )
                     changed = True
+                else:
+                    self.console.debug(f"Value for {key!r} has not changed")
         else:
-            self.console.warning("App did not preserve template context on generation")
+            self.console.warning(
+                "App did not preserve template context when it was generated"
+            )
             changed = True
 
         return changed

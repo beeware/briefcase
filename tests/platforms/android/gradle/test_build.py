@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, PropertyMock
 import httpx2
 import pytest
 
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.console import LogLevel
 from briefcase.exceptions import BriefcaseCommandError
 from briefcase.integrations.android_sdk import AndroidSDK
@@ -40,7 +41,11 @@ def test_unsupported_template_version(build_command, first_app_generated):
     build_command._briefcase_toml.update(
         {
             first_app_generated: {
-                "briefcase": {"target_version": "0.3.16"},
+                "briefcase": {
+                    "target_version": "0.3.16",
+                    "python_version": build_command.tools.platform.python_version(),
+                    "template_hash": TOML_SAFE_NONE,
+                },
                 "context": {"version": "0.0.1"},
             }
         }

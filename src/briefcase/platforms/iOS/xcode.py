@@ -119,6 +119,7 @@ class iOSSigningIdentity:
 class iOSXcodePassiveMixin(iOSMixin):
     output_format = "Xcode"
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
+    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -647,7 +648,6 @@ or
 
 class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
     description = "Create and populate a iOS Xcode project."
-    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
 
     def support_package_url(self, support_revision: str) -> str:
         """The URL of the support package to use for apps of this type."""

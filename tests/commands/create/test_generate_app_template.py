@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import briefcase
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.exceptions import (
     CorruptContentError,
 )
@@ -97,6 +98,8 @@ def test_generate_app(monkeypatch, create_command, myapp, full_context, tmp_path
             "version": "1.2.3",
             "app_name": myapp.app_name,
             "formal_name": myapp.formal_name,
+            # A value that is in the template, but not the app context
+            "template_default": "37",
             # Include a "private" cookiecutter variable.
             "_extensions": ["first", "second"],
         }
@@ -129,10 +132,13 @@ def test_generate_app(monkeypatch, create_command, myapp, full_context, tmp_path
     )
     assert briefcase_toml["briefcase"]["python_version"] == platform.python_version()
     assert briefcase_toml["briefcase"]["briefcase_version"] == briefcase.__version__
+    assert briefcase_toml["briefcase"]["template_hash"] == TOML_SAFE_NONE
+
     assert briefcase_toml["context"] == {
         "version": "1.2.3",
         "app_name": "my-app",
         "formal_name": "My App",
+        "template_default": TOML_SAFE_NONE,
     }
 
 

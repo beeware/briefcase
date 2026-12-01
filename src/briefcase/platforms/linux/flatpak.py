@@ -24,6 +24,7 @@ class LinuxFlatpakMixin(LinuxMixin):
     supported_host_os_reason = "Flatpaks can only be built on Linux."
     platform_target_version = "0.3.20"
     hidden_app_properties: Collection[str] = {"permission", "finish_arg"}
+    app_template_hash = "sha1:6f2aa391587f9b2acff5ad3fd835911fc0330595"
 
     def binary_path(self, app):
         # Flatpak doesn't really produce an identifiable "binary" as part of its
@@ -164,7 +165,6 @@ if `flatpak_base` is defined.
 
 class LinuxFlatpakCreateCommand(LinuxFlatpakMixin, CreateCommand):
     description = "Create and populate a Linux Flatpak."
-    app_template_hash = "sha1:6f2aa391587f9b2acff5ad3fd835911fc0330595"
 
 
 class LinuxFlatpakUpdateCommand(LinuxFlatpakCreateCommand, UpdateCommand):

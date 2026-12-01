@@ -88,6 +88,7 @@ class GradleMixin(_MixinBase):
     platform = "android"
     platform_target_version = "0.3.27"
     hidden_app_properties: Collection[str] = {"permission", "feature"}
+    app_template_hash = "sha1:0a2b6eb5562b6d435c6ae60351fd5339895c844c"
 
     @property
     def packaging_formats(self):
@@ -314,8 +315,6 @@ class GradleMixin(_MixinBase):
 
 class GradleCreateCommand(GradleMixin, CreateCommand):
     description = "Create and populate an Android Gradle project."
-    app_template_hash = "sha1:0a2b6eb5562b6d435c6ae60351fd5339895c844c"
-    hidden_app_properties: Collection[str] = {"permission", "feature"}
 
     def cleanup_app_content(self, app: FinalizedAppConfig):
         # Chaquopy manages bytecode in its build environment. Removing those files

@@ -66,6 +66,7 @@ class LinuxSystemMixin(LinuxMixin):
     supported_host_os: Collection[str] = {"Linux"}
     supports_external_packaging = True
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
+    app_template_hash = "sha1:577416d8df8d91a1a8866dd45e0ec945dcce662c"
 
     def build_path(self, app):
         # Override the default build path to use the vendor name,
@@ -812,7 +813,6 @@ class LinuxSystemCreateCommand(
     LinuxSystemDockerMixin, LocalRequirementsMixin, CreateCommand
 ):
     description = "Create and populate a Linux system project."
-    app_template_hash = "sha1:577416d8df8d91a1a8866dd45e0ec945dcce662c"
 
 
 class LinuxSystemUpdateCommand(LinuxSystemCreateCommand, UpdateCommand):

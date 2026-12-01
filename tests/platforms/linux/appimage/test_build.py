@@ -1,4 +1,5 @@
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -6,6 +7,7 @@ from unittest import mock
 
 import pytest
 
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.console import LogLevel
 from briefcase.exceptions import (
     BriefcaseCommandError,
@@ -30,6 +32,8 @@ def first_app(first_app_config, tmp_path):
         {
             "briefcase": {
                 "target_version": "0.3.20",
+                "python_version": platform.python_version(),
+                "template_hash": TOML_SAFE_NONE,
             },
             "paths": {
                 "app_path": "First App.AppDir/usr/app",

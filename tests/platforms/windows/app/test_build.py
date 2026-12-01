@@ -8,6 +8,7 @@ from unittest import mock
 import pytest
 
 import briefcase.platforms.windows.app
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.exceptions import BriefcaseCommandError
 from briefcase.integrations.rcedit import RCEdit
 from briefcase.integrations.subprocess import Subprocess
@@ -377,6 +378,8 @@ def test_build_app_with_support_package_update(
         {
             "briefcase": {
                 "target_version": "0.3.24",
+                "python_version": build_command.tools.platform.python_version(),
+                "template_hash": TOML_SAFE_NONE,
             },
             "paths": {
                 "app_path": "src/app",

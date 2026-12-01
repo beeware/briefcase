@@ -50,6 +50,7 @@ class StaticWebMixin:
     output_format = "static"
     platform = "web"
     platform_target_version = "0.3.21"
+    app_template_hash = "sha1:fcfd611970a52050c047389e6f96beee95fe9813"
 
     def project_path(self, app):
         return self.bundle_path(app) / "www"
@@ -69,7 +70,6 @@ class StaticWebMixin:
 
 class StaticWebCreateCommand(StaticWebMixin, CreateCommand):
     description = "Create and populate a static web project."
-    app_template_hash = "sha1:fcfd611970a52050c047389e6f96beee95fe9813"
 
 
 class StaticWebUpdateCommand(StaticWebCreateCommand, UpdateCommand):

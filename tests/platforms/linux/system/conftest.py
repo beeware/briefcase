@@ -1,7 +1,10 @@
+import platform
 from unittest import mock
 
 import pytest
 
+import briefcase
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.config import DraftAppConfig
 from briefcase.integrations.gnupg import GnuPG
 from briefcase.platforms.linux.system import LinuxSystemCreateCommand
@@ -44,6 +47,11 @@ def first_app(first_app_config, tmp_path):
             "paths": {
                 "app_path": "first-app-0.0.1/usr/lib/first-app/app",
                 "app_packages_path": "first-app-0.0.1/usr/lib/first-app/app_packages",
+            },
+            "briefcase": {
+                "python_version": platform.python_version(),
+                "briefcase_version": briefcase.__version__,
+                "template_hash": TOML_SAFE_NONE,
             },
             "context": {"version": "0.0.1"},
         },

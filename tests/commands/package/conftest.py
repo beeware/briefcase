@@ -1,7 +1,7 @@
 import pytest
 
 from briefcase.commands import PackageCommand
-from briefcase.commands.base import full_options
+from briefcase.commands.base import TOML_SAFE_NONE, full_options
 from briefcase.config import DraftAppConfig
 
 from ...utils import create_file
@@ -126,9 +126,13 @@ def package_command(dummy_console, tmp_path):
 @pytest.fixture
 def first_app_config(package_command, first_app_config):
     package_command._briefcase_toml[first_app_config] = {
+        "briefcase": {
+            "python_version": package_command.tools.platform.python_version(),
+            "template_hash": TOML_SAFE_NONE,
+        },
         "context": {
             "version": "0.0.1",
-        }
+        },
     }
     return first_app_config
 
@@ -168,9 +172,13 @@ def second_app_config(package_command):
         license={"file": "LICENSE"},
     )
     package_command._briefcase_toml[config] = {
+        "briefcase": {
+            "python_version": package_command.tools.platform.python_version(),
+            "template_hash": TOML_SAFE_NONE,
+        },
         "context": {
             "version": "0.0.2",
-        }
+        },
     }
     return config
 
