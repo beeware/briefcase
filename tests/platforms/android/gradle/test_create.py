@@ -101,24 +101,10 @@ def test_version_code(create_command, first_app_config, version, build, version_
 
 
 @pytest.mark.parametrize(
-    ("input", "output", "has_warning"),
+    ("input", "output"),
     [
-        (
-            None,
-            {
-                "implementation": [
-                    "androidx.appcompat:appcompat:1.0.2",
-                    "androidx.constraintlayout:constraintlayout:1.1.3",
-                    "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-                ]
-            },
-            True,
-        ),
-        (
-            [],
-            {"implementation": []},
-            False,
-        ),
+        (None, {"implementation": []}),
+        ([], {"implementation": []}),
         (
             [
                 "com.example.foo:foo:1.2.3",
@@ -130,29 +116,16 @@ def test_version_code(create_command, first_app_config, version, build, version_
                     "com.example.bar:bar:2.3.4",
                 ]
             },
-            False,
         ),
     ],
 )
-def test_build_gradle_dependencies(
-    create_command,
-    first_app_config,
-    input,
-    output,
-    has_warning,
-    capsys,
-):
+def test_build_gradle_dependencies(create_command, first_app_config, input, output):
     """Validate that create adds version_code to the template context."""
     if input is not None:
         first_app_config.build_gradle_dependencies = input
 
     context = create_command.output_format_template_context(first_app_config)
     assert context["build_gradle_dependencies"] == output
-
-    assert (
-        "WARNING: App does not define build_gradle_dependencies"
-        in capsys.readouterr().out
-    ) == has_warning
 
 
 @pytest.mark.parametrize(
