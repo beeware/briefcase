@@ -198,39 +198,7 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
             build = int(getattr(app, "build", "0"))
             version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
 
-        # The default runtime libraries included in an app. The default value is the
-        # list that was hard-coded in the Briefcase 0.3.16 Android template, prior to
-        # the introduction of customizable system requirements for Android.
-        try:
-            dependencies = app.build_gradle_dependencies
-        except AttributeError:
-            self.tools.console.warning_banner(
-                "App does not define build_gradle_dependencies",
-                """
-                    The Android configuration for this app does not contain a
-                    `build_gradle_dependencies` definition. Briefcase will use a
-                    default value of:
-
-                        build_gradle_dependencies = [
-                            "androidx.appcompat:appcompat:1.0.2",
-                            "androidx.constraintlayout:constraintlayout:1.1.3",
-                            "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-                        ]
-
-                    You should add this definition to the Android configuration
-                    of your project's pyproject.toml file. See:
-
-                        https://briefcase.readthedocs.io/en/stable/reference/platforms/android/gradle.html#build-gradle-dependencies
-
-                    for more information.
-                """,
-            )
-            dependencies = [
-                "androidx.appcompat:appcompat:1.0.2",
-                "androidx.constraintlayout:constraintlayout:1.1.3",
-                "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-            ]
-
+        dependencies = getattr(app, "build_gradle_dependencies", [])
         min_os_version = min_api_level(app)
 
         return {

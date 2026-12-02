@@ -251,12 +251,6 @@ The base theme for the application. Defaults to `Theme.Material3.DayNight`, whic
 
 The list of libraries that should be linked into the Android application, in addition to `androidx.appcompat:appcompat` and `com.google.android.material:material`, which are always linked. Each library should be a versioned Maven package specifier.
 
-If this setting isn't defined, Briefcase will display a warning, and link the libraries that Android apps used by default in Briefcase 0.3.16 and earlier:
-
-* `androidx.appcompat:appcompat:1.0.2`
-* `androidx.constraintlayout:constraintlayout:1.1.3`
-* `androidx.swiperefreshlayout:swiperefreshlayout:1.1.0`
-
 Some Toga widgets need additional libraries. New Toga projects list these libraries as comments in this setting, so you can enable the ones your app uses.
 
 ### `build_gradle_extra_content`
