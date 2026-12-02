@@ -95,6 +95,7 @@ class macOSMixin(_MixinBase):
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv", "conda"}
     # 0.3.20 introduced a framework-based support package.
     platform_target_version: str | None = "0.3.20"
+    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
 
     def bundle_package_path(self, app) -> Path:
         return self.binary_path(app)
@@ -202,10 +203,75 @@ Delete the {bundle_path} folder, move your project to location
 that is not synchronized with iCloud, and re-run `briefcase {self.command}`.""")
             raise BriefcaseCommandError("\n".join(msg))
 
+    def permissions_context(
+        self,
+        app: FinalizedAppConfig,
+        cross_platform: dict[str, str],
+    ):
+        """Additional template context for permissions.
+
+        :param app: The config object for the app
+        :param cross_platform: The dictionary of known cross-platform permission
+            definitions.
+        :returns: The template context describing permissions for the app.
+        """
+        # The info.plist entries for the app
+        info = {}
+
+        # Default entitlements for all macOS apps
+        entitlements = {
+            "com.apple.security.cs.allow-unsigned-executable-memory": True,
+            "com.apple.security.cs.disable-library-validation": True,
+        }
+
+        if cross_platform["bluetooth"]:
+            entitlements["com.apple.security.device.bluetooth"] = True
+            info["NSBluetoothAlwaysUsageDescription"] = cross_platform["bluetooth"]
+        if cross_platform["camera"]:
+            entitlements["com.apple.security.device.camera"] = True
+            info["NSCameraUsageDescription"] = cross_platform["camera"]
+        if cross_platform["microphone"]:
+            entitlements["com.apple.security.device.microphone"] = True
+            info["NSMicrophoneUsageDescription"] = cross_platform["microphone"]
+
+        if cross_platform["background_location"]:
+            info["NSLocationUsageDescription"] = cross_platform["background_location"]
+            entitlements["com.apple.security.personal-information.location"] = True
+        elif cross_platform["fine_location"]:
+            info["NSLocationUsageDescription"] = cross_platform["fine_location"]
+            entitlements["com.apple.security.personal-information.location"] = True
+        elif cross_platform["coarse_location"]:
+            info["NSLocationUsageDescription"] = cross_platform["coarse_location"]
+            entitlements["com.apple.security.personal-information.location"] = True
+
+        if cross_platform["photo_library"]:
+            info["NSPhotoLibraryUsageDescription"] = cross_platform["photo_library"]
+            entitlements["com.apple.security.personal-information.photo_library"] = True
+
+        # Override any info and entitlement definitions
+        # with the platform-specific definitions
+        info.update(getattr(app, "info", {}))
+        entitlements.update(getattr(app, "entitlement", {}))
+
+        return {
+            "info": info,
+            "entitlements": entitlements,
+        }
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        # If the environment manager provides Python, it will be in `libPython3.X`
+        # format, rather than Python.XCframework format.
+        venv_class = self.tools.virtual_environment[app.env_manager]
+        return {
+            "use_framework": not venv_class.provides_python,
+        }
+
 
 class macOSCreateMixin(AppPackagesMergeMixin):
-    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
-
     def generate_app_template(self, app: FinalizedAppConfig):
         """Create an application bundle.
 
@@ -229,18 +295,6 @@ class macOSCreateMixin(AppPackagesMergeMixin):
         # that a new folder has been created; however, if this occurs, it will be
         # picked up on the next run of any Briefcase command).
         self.verify_not_on_icloud(app, cleanup=True)
-
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Additional template context required by the output format.
-
-        :param app: The config object for the app
-        """
-        # If the environment manager provides Python, it will be in `libPython3.X`
-        # format, rather than Python.XCframework format.
-        venv_class = self.tools.virtual_environment[app.env_manager]
-        return {
-            "use_framework": not venv_class.provides_python,
-        }
 
     def stub_binary_filename(
         self,
@@ -444,61 +498,6 @@ in the macOS configuration section of your pyproject.toml.
             # Since we're not building a universal binary, we can strip any universal
             # libraries down to just the host architecture.
             self.thin_app_packages(app_packages_path, arch=self.tools.host_arch)
-
-    def permissions_context(
-        self,
-        app: FinalizedAppConfig,
-        cross_platform: dict[str, str],
-    ):
-        """Additional template context for permissions.
-
-        :param app: The config object for the app
-        :param cross_platform: The dictionary of known cross-platform permission
-            definitions.
-        :returns: The template context describing permissions for the app.
-        """
-        # The info.plist entries for the app
-        info = {}
-
-        # Default entitlements for all macOS apps
-        entitlements = {
-            "com.apple.security.cs.allow-unsigned-executable-memory": True,
-            "com.apple.security.cs.disable-library-validation": True,
-        }
-
-        if cross_platform["bluetooth"]:
-            entitlements["com.apple.security.device.bluetooth"] = True
-            info["NSBluetoothAlwaysUsageDescription"] = cross_platform["bluetooth"]
-        if cross_platform["camera"]:
-            entitlements["com.apple.security.device.camera"] = True
-            info["NSCameraUsageDescription"] = cross_platform["camera"]
-        if cross_platform["microphone"]:
-            entitlements["com.apple.security.device.microphone"] = True
-            info["NSMicrophoneUsageDescription"] = cross_platform["microphone"]
-
-        if cross_platform["background_location"]:
-            info["NSLocationUsageDescription"] = cross_platform["background_location"]
-            entitlements["com.apple.security.personal-information.location"] = True
-        elif cross_platform["fine_location"]:
-            info["NSLocationUsageDescription"] = cross_platform["fine_location"]
-            entitlements["com.apple.security.personal-information.location"] = True
-        elif cross_platform["coarse_location"]:
-            info["NSLocationUsageDescription"] = cross_platform["coarse_location"]
-            entitlements["com.apple.security.personal-information.location"] = True
-
-        if cross_platform["photo_library"]:
-            info["NSPhotoLibraryUsageDescription"] = cross_platform["photo_library"]
-            entitlements["com.apple.security.personal-information.photo_library"] = True
-
-        # Override any info and entitlement definitions
-        # with the platform-specific definitions
-        info.update(getattr(app, "info", {}))
-        entitlements.update(getattr(app, "entitlement", {}))
-
-        return {
-            "info": info,
-            "entitlements": entitlements,
-        }
 
 
 class macOSRunMixin(_MixinBase):
@@ -942,10 +941,10 @@ class macOSPackageMixin(macOSSigningMixin):
     def notarization_path(self, app: FinalizedAppConfig) -> Path:
         """The file that is submitted for notarization."""
         if app.packaging_format == "zip":
-            # Notarization for bare .app's is applied to the binary, not the
-            # distribution artefact, with the distribution artefact being
+            # Notarization for bare .app's is applied to the app bundle copied
+            # into the dist folder, with the distribution artefact being
             # created after notarization has completed.
-            return self.package_path(app)
+            return self.dist_path / self.package_path(app).name
         else:
             return self.distribution_path(app)
 
@@ -1736,11 +1735,25 @@ password:
     ):
         """Package an .app bundle in a zip file.
 
-        If we're notarizing, this doesn't actually create the distribution artefact.
-        Notarization on a zip package is performed on the bare app, so we can't complete
-        packaging until notarization has completed. We call ``finalize_package_zip()``
-        as part of completing zip notarization.
+        Copies the .app bundle into the dist folder. If the app is to be
+        notarized, a temporary zip will be created by the notarization process,
+        but that zip will be deleted after the notarization has been submitted,
+        and re-created when the notarization is completed.
+
+        If the app will not be notarized, the zip file will be created.
         """
+        dist_app_path = self.notarization_path(app)
+        with self.console.wait_bar("Copying app into dist folder..."):
+            dist_app_path.parent.mkdir(parents=True, exist_ok=True)
+            if dist_app_path.exists():
+                self.tools.shutil.rmtree(dist_app_path)
+            self.tools.shutil.copytree(
+                self.package_path(app),
+                dist_app_path,
+                # Ensure that symlinks are preserved in the duplication.
+                symlinks=True,
+            )
+
         if notarize_app:
             self.console.info(
                 f"Notarizing app using team ID {identity.team_id}...",
@@ -1752,11 +1765,12 @@ password:
 
     def finalize_package_zip(self, app: FinalizedAppConfig):
         """Finalize the zip packaging process."""
+        app_path = self.notarization_path(app)
         # Build the final archive for distribution
         with self.console.wait_bar(
-            f"Building final distribution archive for {self.package_path(app).name}..."
+            f"Building final distribution archive for {app_path.name}..."
         ):
-            self.ditto_archive(self.package_path(app), self.distribution_path(app))
+            self.ditto_archive(app_path, self.distribution_path(app))
 
     def build_pkg_scripts(self, app: FinalizedAppConfig, installer_path: Path) -> Path:
         """Assemble the scripts directory passed to `pkgbuild --scripts`.

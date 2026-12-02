@@ -13,7 +13,7 @@ import tomllib
 from abc import ABC, abstractmethod
 from argparse import RawDescriptionHelpFormatter
 from collections.abc import Collection, Iterable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +50,8 @@ from briefcase.integrations.file import File
 from briefcase.integrations.subprocess import Subprocess
 from briefcase.integrations.virtual_environment import VirtualEnvironmentManager
 from briefcase.platforms import get_output_formats, get_platforms
+
+TOML_SAFE_NONE = "<::NONE::>"
 
 
 def create_config(klass, config, msg):
@@ -128,6 +130,34 @@ def parse_config_overrides(config_overrides: list[str] | None) -> dict[str, Any]
     return overrides
 
 
+def toml_safe(original):
+    """Convert data into a form that is safe for TOML export.
+
+    Python primitive values are all returned as-is, except for
+    `None`, which is converted into the sentinel string`"<::NONE::>"`.
+    This isn't valid for actual use, but it is sufficiently unique
+    for the purposes of comparison.
+
+    Non-primitive values are all converted to strings.
+
+    The method is recursive so that list/tuple/dictionary types are
+    fully converted.
+
+    :param original: The original data
+    :returns: a TOML-safe version of the original
+    """
+    if isinstance(original, dict):
+        return {key: toml_safe(value) for key, value in original.items()}
+    elif isinstance(original, (tuple, list)):
+        return [toml_safe(value) for value in original]
+    elif isinstance(original, (str, int, float, bool)):
+        return original
+    elif original is None:
+        return TOML_SAFE_NONE
+    else:
+        return str(original)
+
+
 class BaseCommand(ABC):
     cmd_line = "briefcase {command} {platform} {output_format}"
     supported_host_os: Collection[str] = {"Darwin", "Linux", "Windows"}
@@ -147,6 +177,10 @@ class BaseCommand(ABC):
     # compatibility with that version epoch. An epoch begins when a breaking change is
     # introduced for a platform such that older versions of a template are incompatible
     platform_target_version: str | None = None
+    # app properties that won't be exposed to the context
+    hidden_app_properties: Collection[str] = {"permission"}
+    # The expected commit hash of this platform's default template.
+    app_template_hash: str = "sha1:invalid - override on subclass"
 
     def __init__(
         self,
@@ -1218,7 +1252,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         template: str,
         branch: str | None = "main",
         template_hash: str | None = None,
-    ):
+    ) -> Path:
         """Ensure that we have a current checkout of a template path.
 
         If the path is a local path, use the path as is.
@@ -1360,7 +1394,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
             # If this isn't a repository URL, treat it as a local directory
             cached_template = template
 
-        return cached_template
+        return Path(cached_template)
 
     def _generate_template(
         self,
@@ -1369,7 +1403,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         output_path,
         extra_context,
         template_hash: str | None = None,
-    ):
+    ) -> Path:
         """Ensure the named template is up-to-date for the given branch, and roll out
         that template.
 
@@ -1379,6 +1413,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         :param extra_context: Extra context to pass to the cookiecutter template
         :param template_hash: The expected commit hash of the template's resolved
             branch head, or `None`/`"unverified:<reason>"`.
+        :returns: The path to the cached copy of the template
         """
         # Make sure we have an updated cookiecutter template,
         # checked out to the right branch
@@ -1417,6 +1452,8 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         except cookiecutter_exceptions.UndefinedVariableInTemplate as e:
             raise BriefcaseConfigError(f"{e.message}: {e.error}") from e
 
+        return cached_template
+
     def generate_template(
         self,
         template: str | None,
@@ -1424,7 +1461,19 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         output_path: str | Path,
         extra_context: dict[str, str],
         template_hash: str | None = None,
-    ) -> None:
+    ) -> Path:
+        """Determine the branch to use for a template, and roll out
+        that template.
+
+        :param template: The template URL or path to generate
+        :param branch: The branch of the template to use
+        :param output_path: The filesystem path where the template will be
+            generated.
+        :param extra_context: Extra context to pass to the cookiecutter template
+        :param template_hash: The expected commit hash of the template's
+            resolved branch head, or `None`/`"unverified:<reason>"`.
+        :returns: The path to the cached copy of the template
+        """
         # If a branch wasn't supplied through the --template-branch argument,
         # use the branch derived from the Briefcase version
         briefcase_version = Version(briefcase.__version__)
@@ -1450,7 +1499,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                 f"Using app template: {template}, branch {template_branch}"
             )
             # Unroll the new app template
-            self._generate_template(
+            cached_template = self._generate_template(
                 template=template,
                 branch=template_branch,
                 output_path=output_path,
@@ -1470,13 +1519,16 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
             )
 
             extra_context["template_branch"] = "main"
-            self._generate_template(
+            cached_template = self._generate_template(
                 template=template,
                 branch="main",
                 output_path=output_path,
                 extra_context=extra_context,
                 template_hash=None,
             )
+
+        # Return the path to the template cache that was used
+        return cached_template
 
     def get_git_config_value(self, section: str, option: str) -> str | None:
         """Get the requested git config value, if available.
@@ -1497,3 +1549,202 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                 return git_config.get_value(section, option)
 
         return None
+
+    def _x_permissions(self, app: FinalizedAppConfig):
+        """Extract the known cross-platform permission definitions from the app's
+        permissions definitions.
+
+        After calling this method, the `permissions` declaration for the app will
+        only contain keys that are *not* cross-platform keys.
+
+        :param app: The config object for the app
+        :returns: A dictionary of known cross-platform permission definitions.
+        """
+        return {
+            key: app.permission.pop(key, None)
+            for key in [
+                "bluetooth",
+                "camera",
+                "microphone",
+                "coarse_location",
+                "fine_location",
+                "background_location",
+                "photo_library",
+            ]
+        }
+
+    def permissions_context(
+        self,
+        app: FinalizedAppConfig,
+        x_permissions: dict[str, str],
+    ):
+        """Additional template context for permissions.
+
+        :param app: The config object for the app
+        :param x_permissions: The dictionary of known cross-platform permission
+            definitions.
+        :returns: The template context describing permissions for the app.
+        """
+        return {}
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        return {}
+
+    def full_app_context(self, app: FinalizedAppConfig) -> dict[str, Any]:
+        """Build the full application context.
+
+        :returns: The template context used to generate the app.
+        """
+        # Construct a template context from the app configuration,
+        # excluding any hidden properties.
+        app_context = {
+            key: value
+            for key, value in app.__dict__.items()
+            if key not in self.hidden_app_properties
+        }
+
+        # Remove the context items that describe the template
+        app_context.pop("template")
+        app_context.pop("template_branch")
+        app_context.pop("template_hash")
+
+        # Augment with some extra fields.
+        app_context.update(
+            {
+                # Ensure the output format is in the case we expect
+                "format": self.output_format.lower(),
+                # Ensure the version number is in string form
+                "version": str(app.version),
+                # Properties of the generating environment
+                # The full Python version string, including minor and dev/a/b/c suffixes
+                # (e.g., 3.11.0rc2)
+                "python_version": platform.python_version(),
+                # The host architecture
+                "host_arch": self.tools.host_arch,
+                "is_32bit_python": self.tools.is_32bit_python,
+                # Transformations of explicit properties into useful forms
+                "class_name": app.class_name,
+                "module_name": app.module_name,
+                "package_name": app.package_name,
+                "bundle_identifier": app.bundle_identifier,
+                # Properties that are a function of the execution
+                "year": date.today().strftime("%Y"),
+                "month": date.today().strftime("%B"),
+            }
+        )
+
+        # Add in any extra template context to support permissions
+        app_context.update(self.permissions_context(app, self._x_permissions(app)))
+
+        # Add in any extra template context required by the output format.
+        app_context.update(self.output_format_template_context(app))
+
+        return app_context
+
+    def _app_template_hash(self, app: FinalizedAppConfig) -> str | None:
+        """Return the template hash
+
+        If the app defines an explicit template hash, use it. Use the command's
+        template hash if there's no template or branch override by the app.
+
+        :return: The hash of the template that the app is currently configured
+            to use.
+        """
+        if app.template_hash:
+            template_hash = app.template_hash
+        elif app.template is None and app.template_branch is None:
+            template_hash = self.app_template_hash
+        else:
+            template_hash = None
+
+        return template_hash
+
+    def app_context_changed(self, app: FinalizedAppConfig) -> bool:
+        """Have any template-sensitive app properties changed?
+
+        This includes checking the Python version, and the template hash
+        that was used to generate the template.
+
+        :returns: True if there have been any changes to app properties that
+            would require a re-generation of the app template.
+        """
+        changed = False
+        briefcase_state = self.briefcase_toml(app).get("briefcase", None)
+        if briefcase_state is not None:
+            # Check if the Python version has changed
+            python_version = briefcase_state.get("python_version", None)
+            if python_version is None:
+                self.console.warning(
+                    "App did not preserve Python version when it was generated"
+                )
+                return True
+            else:
+                template_version = python_version.split(".")[:2]
+                current_version = self.tools.platform.python_version().split(".")[:2]
+                if template_version != current_version:
+                    self.console.warning(
+                        f"App was generated with Python {python_version}; "
+                        f"currently using Python {self.tools.platform.python_version()}"
+                    )
+                    return True
+                else:
+                    self.console.debug("Python version is the same")
+
+            # Check if the app template has changed
+            template_hash = briefcase_state.get("template_hash", None)
+            current_hash = self._app_template_hash(app)
+            if template_hash is None:
+                self.console.warning(
+                    "App did not preserve template hash when it was generated"
+                )
+                return True
+            elif template_hash == TOML_SAFE_NONE:
+                self.console.debug(
+                    "App did not use a template hash when it was generated"
+                )
+            elif current_hash is None:
+                self.console.warning(
+                    "App template no longer uses a hash; changes cannot be verified."
+                )
+                return True
+            elif current_hash != template_hash:
+                self.console.warning(
+                    "App template has changed (template hash "
+                    f"was {template_hash}; now {current_hash})."
+                )
+                return True
+            else:
+                self.console.debug("App template is the same")
+        else:
+            self.console.warning(
+                "App did not preserve Briefcase state when it was generated"
+            )
+            return True
+
+        template_context = self.briefcase_toml(app).get("context", None)
+        if template_context is not None:
+            # Convert to the same TOML-safe form that is used for output.
+            current_context = toml_safe(self.full_app_context(app))
+            for key, template_value in template_context.items():
+                current_value = current_context.get(key, TOML_SAFE_NONE)
+                if current_value != template_value:
+                    self.console.warning(
+                        (
+                            f"Value for {key!r} has changed "
+                            f"(was {template_value!r}; now {current_value!r})"
+                        ).replace(f"{TOML_SAFE_NONE!r}", "undefined")
+                    )
+                    changed = True
+                else:
+                    self.console.debug(f"Value for {key!r} has not changed")
+        else:
+            self.console.warning(
+                "App did not preserve template context when it was generated"
+            )
+            changed = True
+
+        return changed
