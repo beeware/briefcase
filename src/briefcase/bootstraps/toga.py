@@ -200,7 +200,10 @@ requires = [
     "toga-android~=0.5.0",
 ]
 
+base_theme = "Theme.Material3.DayNight"
+
 build_gradle_dependencies = [
+    "com.google.android.material:material:1.13.0",
     # Needed for DetailedList
     # "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
     # Needed for MapView
