@@ -121,7 +121,7 @@ Android allows for some customization of the colors used by your app:
 * [`primary_text_color`][] is the color of text and icons drawn on the primary color, such as button labels.
 * [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
 
-[`accent_color`][], [`primary_color`][], [`primary_color_dark`][] and [`primary_text_color`][] can each be a single color, used in both light and dark mode, or a table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
+[`accent_color`][], [`primary_color`][], [`primary_color_dark`][] and [`primary_text_color`][] can each be a single color, used in both light and dark mode; or an inline table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
 
 ```toml
 primary_color = { day = "#5B2A8C", night = "#D4BBFF" }
@@ -310,10 +310,6 @@ will result in an `AndroidManifest.xml` declaration of:
 <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
 ```
-
-### `primary_text_color`
-
-A hexadecimal RGB color value for text and icons drawn on the primary color, such as button labels. Like the other [colors][android-colors], it can also be a table of `day` and `night` colors. Defaults to `#FFFFFF`.
 
 ### `target_os_version`
 
