@@ -4,6 +4,7 @@ import datetime
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
+from briefcase.config import DraftAppConfig, FinalizedAppConfig
 from briefcase.integrations.xcode import Xcode
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ class iOSMixin(_MixinBase):
     )
     # 0.3.20 introduced PEP 730-style dynamic libraries.
     platform_target_version: str | None = "0.3.20"
+    min_iOS_version = "17.0"
 
     def verify_tools(self):
         # In April each year, the iOS App Store requires that apps submitted to
@@ -40,3 +42,11 @@ class iOSMixin(_MixinBase):
         # Verify superclass tools *after* xcode. This ensures we get the
         # git check *after* the xcode check.
         super().verify_tools()
+
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a min_os_version
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_iOS_version
+
+        return super().finalize_app_config(app)

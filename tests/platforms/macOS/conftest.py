@@ -5,6 +5,7 @@ import pytest
 from briefcase.commands.base import BaseCommand
 from briefcase.integrations.subprocess import Subprocess
 from briefcase.integrations.virtual_environment import VirtualEnvironment
+from briefcase.platforms.macOS import macOSMixin
 from briefcase.platforms.macOS.app import macOSAppMixin, macOSCreateMixin
 from tests.utils import create_file, create_plist_file, create_toml_file
 
@@ -32,6 +33,9 @@ def dummy_command(dummy_console, tmp_path):
 
 @pytest.fixture
 def first_app_templated(first_app_config, tmp_path):
+    # Finalize the app config with macOS details
+    first_app_config.min_os_version = macOSMixin.min_macOS_version
+
     app_path = tmp_path / "base_path/build/first-app/macos/app/First App.app"
 
     # Create the briefcase.toml file

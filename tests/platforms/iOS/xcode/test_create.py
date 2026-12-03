@@ -39,6 +39,24 @@ def test_unsupported_host_os(create_command, host_os):
         create_command()
 
 
+def test_finalize_default_min_os_version(create_command, first_app_config):
+    """If the app doesn't specify a min OS version, finalizing applies the default."""
+    assert getattr(first_app_config, "min_os_version", None) is None
+
+    finalized_app_config = create_command.finalize_app_config(first_app_config)
+
+    assert finalized_app_config.min_os_version == "17.0"
+
+
+def test_finalize_explicit_min_os_version(create_command, first_app_config):
+    """If the app explicitly specifies a min OS version, that version takes priority."""
+    first_app_config.min_os_version = "24.5"
+
+    finalized_app_config = create_command.finalize_app_config(first_app_config)
+
+    assert finalized_app_config.min_os_version == "24.5"
+
+
 @pytest.mark.parametrize(
     ("version", "revision", "expected"),
     [
@@ -149,14 +167,14 @@ def test_install_requirements(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="12.0",
+        min_os_version="17.0",
         extra_installer_args=["-f", "./wheels"],
         install_path=bundle_path / "app_packages.iphoneos",
         install_hint=(
             "\n\n"
             "This may be because the `iphoneos` wheels that are available "
             "are not compatible\n"
-            "with Python 3.X and a minimum iOS version of 12.0.\n"
+            "with Python 3.X and a minimum iOS version of 17.0.\n"
         ),
     )
     mock_sim_venv.install_requirements.assert_called_once_with(
@@ -166,7 +184,7 @@ def test_install_requirements(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="12.0",
+        min_os_version="17.0",
         extra_installer_args=["-f", "./wheels"],
         install_path=bundle_path / "app_packages.iphonesimulator",
         install_hint=(
@@ -175,7 +193,7 @@ def test_install_requirements(
             "`iphonesimulator` wheel could not be found; or that the "
             "`iphonesimulator`\n"
             "binary wheels that are available are not compatible with\n"
-            "Python 3.X and a minimum iOS version of 12.0.\n"
+            "Python 3.X and a minimum iOS version of 17.0.\n"
         ),
     )
 
@@ -190,12 +208,6 @@ def test_legacy_support_format(
     tmp_path,
 ):
     """A support package is in the legacy format is still supported."""
-    # Remove the version tag from the framework if the test requires
-    if include_version:
-        version = "12.0"
-    else:
-        version = "13.0"
-
     # If we're testing an old config, delete the xcframework. This deletes the platform
     # config folders, forcing a fallback to the older locations.
     shutil.rmtree(
@@ -236,7 +248,7 @@ def test_legacy_support_format(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version=version,
+        min_os_version="17.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.iphoneos",
         install_hint=mock.ANY,
@@ -248,7 +260,7 @@ def test_legacy_support_format(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version=version,
+        min_os_version="17.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.iphonesimulator",
         install_hint=mock.ANY,
