@@ -1,3 +1,4 @@
+import copy
 import subprocess
 from email.message import Message
 from unittest.mock import Mock
@@ -1893,3 +1894,240 @@ def test_deprecated_author_email_with_explicit_authors(tmp_path):
         match=r"The configuration defines both `authors` and the deprecated",
     ):
         parse_config(config_file, platform="macOS", output_format="app", console=Mock())
+
+
+def test_user_configs(tmp_path):
+    """User configs provide default values that pyproject.toml can override."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        value = 0
+        license = "MIT"
+
+        [tool.briefcase.app.my_app]
+        appvalue = "the app"
+
+        [tool.briefcase.app.my_app.iOS]
+        platformvalue = "iOS platform"
+        """,
+    )
+
+    global_options, apps = parse_config(
+        config_file,
+        platform="iOS",
+        output_format="Xcode",
+        console=Mock(),
+        user_configs=[
+            # Global user config
+            {
+                "value": 1,
+                "appvalue": "global user",
+                "platformvalue": "global user",
+                "uservalue": "global user",
+                "globalvalue": "global user",
+            },
+            # Project user config
+            {
+                "value": 2,
+                "uservalue": "project user",
+            },
+        ],
+    )
+
+    # Project user config overrides global user config and pyproject.toml
+    # overrides both.
+    assert global_options == {
+        "value": 0,
+        "appvalue": "global user",
+        "platformvalue": "global user",
+        "uservalue": "project user",
+        "globalvalue": "global user",
+        "license": "MIT",
+    }
+
+    # App and platform settings in pyproject.toml override user configs.
+    assert apps == {
+        "my_app": {
+            "app_name": "my_app",
+            "value": 0,
+            "appvalue": "the app",
+            "platformvalue": "iOS platform",
+            "uservalue": "project user",
+            "globalvalue": "global user",
+            "license": "MIT",
+            "license_files": [],
+        },
+    }
+
+
+def test_user_configs_platform_override(tmp_path):
+    """In a user config, format settings override platform and top-level settings."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        license = "MIT"
+        pyprojectvalue = "pyproject"
+
+        [tool.briefcase.app.my_app]
+        """,
+    )
+    user_configs = [
+        {
+            "value": "top level",
+            "basevalue": "top level",
+            "pyprojectvalue": "top level",
+            "iOS": {
+                "value": "iOS platform",
+                "platformvalue": "iOS platform",
+                "Xcode": {
+                    "value": "Xcode format",
+                    "formatvalue": "Xcode format",
+                    "pyprojectvalue": "Xcode format",
+                },
+            },
+            "android": {
+                "value": "android platform",
+                "androidvalue": "android platform",
+            },
+        },
+    ]
+    original_user_configs = copy.deepcopy(user_configs)
+
+    _, apps = parse_config(
+        config_file,
+        platform="iOS",
+        output_format="Xcode",
+        console=Mock(),
+        user_configs=user_configs,
+    )
+
+    # Settings from other platforms are dropped. pyproject.toml overrides the user
+    # config, regardless of the level at which the user config defines a setting.
+    assert apps == {
+        "my_app": {
+            "app_name": "my_app",
+            "value": "Xcode format",
+            "basevalue": "top level",
+            "platformvalue": "iOS platform",
+            "formatvalue": "Xcode format",
+            "pyprojectvalue": "pyproject",
+            "license": "MIT",
+            "license_files": [],
+        },
+    }
+
+    # The caller's user configs haven't been modified.
+    assert user_configs == original_user_configs
+
+
+def test_user_configs_project_overrides_global(tmp_path):
+    """The project user config overrides the global user config, at any level."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        license = "MIT"
+
+        [tool.briefcase.app.my_app]
+        """,
+    )
+
+    _, apps = parse_config(
+        config_file,
+        platform="iOS",
+        output_format="Xcode",
+        console=Mock(),
+        user_configs=[
+            # Global user config
+            {
+                "iOS": {
+                    "othervalue": "global iOS value",
+                    "Xcode": {"device": "global Xcode device"},
+                },
+            },
+            # Project user config
+            {
+                "iOS": {"device": "project iOS device"},
+            },
+        ],
+    )
+
+    # The project's iOS device overrides the global Xcode device, and the global
+    # settings that the project user config doesn't define are retained.
+    assert apps == {
+        "my_app": {
+            "app_name": "my_app",
+            "device": "project iOS device",
+            "othervalue": "global iOS value",
+            "license": "MIT",
+            "license_files": [],
+        },
+    }
+
+
+def test_user_configs_requires(tmp_path):
+    """Requirements in the user configs are added to those in pyproject.toml."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        license = "MIT"
+        requires = ["base value"]
+
+        [tool.briefcase.app.my_app]
+        requires = ["my_app value"]
+
+        [tool.briefcase.app.my_app.android]
+        requires = ["android value"]
+        """,
+    )
+
+    global_options, apps = parse_config(
+        config_file,
+        platform="android",
+        output_format="gradle",
+        console=Mock(),
+        user_configs=[
+            # The global user config
+            {
+                "requires": ["global user value"],
+                "android": {"requires": ["global user android value"]},
+            },
+            # The project user config
+            {
+                "requires": ["project user value"],
+                "android": {"requires": ["project user android value"]},
+            },
+        ],
+    )
+
+    # Requirements are accumulated from the global user config, then the project
+    # user config, then pyproject.toml.
+    assert global_options == {
+        "requires": [
+            "global user value",
+            "global user android value",
+            "project user value",
+            "project user android value",
+            "base value",
+        ],
+        "license": "MIT",
+    }
+    assert apps == {
+        "my_app": {
+            "app_name": "my_app",
+            "requires": [
+                "global user value",
+                "global user android value",
+                "project user value",
+                "project user android value",
+                "base value",
+                "my_app value",
+                "android value",
+            ],
+            "license": "MIT",
+            "license_files": [],
+        },
+    }
