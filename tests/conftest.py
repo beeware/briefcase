@@ -66,6 +66,7 @@ def no_print(monkeypatch):
 @pytest.fixture(autouse=True)
 def mock_global_user_config_path(monkeypatch, tmp_path):
     """Mock the global user config path for all tests.
+
     Ensure no test reads or writes the real global user config.
     """
     path = tmp_path / "global_user_config" / "config.toml"
