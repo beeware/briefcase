@@ -24,7 +24,6 @@ from briefcase.integrations.java import JDK
 from briefcase.integrations.subprocess import SubprocessArgT
 
 DEVICE_NOT_FOUND = re.compile(r"^error: device '[^']*' not found")
-ANDROID_MIN_OS_VERSION = 24
 
 
 def create_avd_validator(emulators):
@@ -80,16 +79,6 @@ def api_level_sort_key(api_level: str) -> tuple[int, ...]:
         return tuple(int(part) for part in parts)
     except ValueError as e:
         raise ValueError(api_level) from e
-
-
-def min_api_level(app: FinalizedAppConfig) -> int:
-    """The minimum API level to use for the app, as an int.
-
-    `min_os_version` may be configured as a string or an int, so it's
-    coerced to int here to avoid a TypeError when compared against
-    numeric API levels.
-    """
-    return int(getattr(app, "min_os_version", ANDROID_MIN_OS_VERSION))
 
 
 class AndroidDeviceNotAuthorized(BriefcaseCommandError):
@@ -1303,7 +1292,7 @@ In future, you can specify this device by running:
             "Listing available system images...", transient=True
         ):
             available_images = self.list_available_system_images(
-                min_api_level=min_api_level(app)
+                min_api_level=app.min_os_version
             )
         if not available_images:
             raise BriefcaseCommandError(
