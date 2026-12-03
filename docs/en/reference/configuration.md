@@ -281,7 +281,7 @@ A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if
 
 A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). This color is used alongside the primary color. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
-### `primary_text_color`
+#### `primary_text_color`
 
 A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). This color is used for text and icons drawn on the primary color, such as button labels. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
