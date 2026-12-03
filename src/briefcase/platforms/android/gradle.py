@@ -397,7 +397,8 @@ class GradleRunCommand(GradleMixin, RunCommand):
             const=None,
             help=(
                 "The device to target; either a device ID for a physical device, "
-                "or an AVD name ('@emulatorName'), or 'auto' (the default) to "
+                "or an AVD name ('@emulatorName'), or 'auto' (the default) to use "
+                "the app's configured device or, if no device is configured, to "
                 'automatically select a default "beePhone" emulator (creating one '
                 "if necessary). Provide -d with no value to select from the full "
                 "list of available emulators, or to create one interactively."

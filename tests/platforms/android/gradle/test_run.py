@@ -386,6 +386,45 @@ def test_prepare_target_idle_emulator(run_command, first_app_config):
     assert run_command.target_avd == "idleDevice"
 
 
+@pytest.mark.parametrize(
+    ("device_or_avd", "expected"),
+    [
+        # "auto" uses the configured device
+        ("auto", "@configuredDevice"),
+        # An explicit device selection overrides the configured device.
+        ("exampleDevice", "exampleDevice"),
+        # Without a device specified, the user is asked to select one.
+        (None, None),
+    ],
+)
+def test_prepare_target_configured_device(
+    run_command,
+    first_app_config,
+    device_or_avd,
+    expected,
+):
+    """The app's configured device is only used if the device is `"auto"`."""
+    first_app_config.device = "@configuredDevice"
+    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
+        return_value=("exampleDevice", "ExampleDevice", None)
+    )
+
+    run_command.prepare_target(first_app_config, device_or_avd=device_or_avd)
+
+    run_command.tools.android_sdk.select_target_device.assert_called_once_with(expected)
+
+
+def test_prepare_target_auto_without_configured_device(run_command, first_app_config):
+    """If no device is configured, "auto" is used to select a target device."""
+    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
+        return_value=("exampleDevice", "ExampleDevice", None)
+    )
+
+    run_command.prepare_target(first_app_config, device_or_avd="auto")
+
+    run_command.tools.android_sdk.select_target_device.assert_called_once_with("auto")
+
+
 def test_run_existing_device(run_command, first_app_config):
     """An app can be run on an existing device."""
     # Target a running physical device.

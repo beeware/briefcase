@@ -251,7 +251,8 @@ class iOSXcodeMixin(iOSXcodePassiveMixin):
             help=(
                 "The device to target; either a UDID, a device name "
                 '("iPhone 11"), a device name and OS version '
-                '("iPhone 11::iOS 13.3"), or "auto" (the default) to '
+                '("iPhone 11::iOS 13.3"), or "auto" (the default) to use the '
+                "app's configured device or, if no device is configured, to "
                 'automatically select a recent "SE-class" device on the '
                 "most recently released iOS version. Provide -d with no "
                 "value to select from the full list of available "
@@ -299,7 +300,7 @@ class iOSXcodeMixin(iOSXcodePassiveMixin):
         """
         # If the user has requested "auto", use the app's configured device,
         # if it has one.
-        if udid == "auto":
+        if udid is not None and udid.lower() == "auto":
             udid = getattr(app, "device", udid)
 
         try:
@@ -309,10 +310,11 @@ class iOSXcodeMixin(iOSXcodePassiveMixin):
         except InputDisabled as e:
             raise BriefcaseCommandError(
                 "Input has been disabled; can't select a device or signing "
-                "identity. Omit the `-d`/`--device` option, or use `-d auto`, to "
-                "select a simulator; or specify a physical device with "
-                "`-d`/`--device`, and its signing identity with "
-                "`-i`/`--identity`."
+                "identity. Omit the `-d`/`--device` option to use the app's "
+                "configured device, or an automatically selected simulator if "
+                "no device is configured; or specify a device with "
+                "`-d`/`--device`. For a physical device, also specify its "
+                "signing identity with `-i`/`--identity`."
             ) from e
 
     def select_target_device(self, udid_or_device=None):
