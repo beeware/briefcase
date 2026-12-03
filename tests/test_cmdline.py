@@ -5,7 +5,13 @@ from unittest import mock
 import pytest
 
 from briefcase import __version__, cmdline
-from briefcase.commands import ConvertCommand, DevCommand, NewCommand, UpgradeCommand
+from briefcase.commands import (
+    ConfigCommand,
+    ConvertCommand,
+    DevCommand,
+    NewCommand,
+    UpgradeCommand,
+)
 from briefcase.console import Console, LogLevel
 from briefcase.exceptions import (
     InvalidFormatError,
@@ -221,6 +227,68 @@ def test_convert_command(console, cmdline, expected_options, expected_overrides)
     assert cmd.console.verbosity == LogLevel.INFO
     assert options == expected_options
     assert overrides == expected_overrides
+
+
+@pytest.mark.parametrize(
+    ("cmdline", "expected_options"),
+    [
+        (
+            "config --list",
+            {
+                "global_scope": False,
+                "get": None,
+                "unset": None,
+                "do_list": True,
+                "key": None,
+                "value": None,
+            },
+        ),
+        (
+            "config --global iOS.device 'iPhone 15'",
+            {
+                "global_scope": True,
+                "get": None,
+                "unset": None,
+                "do_list": False,
+                "key": "iOS.device",
+                "value": "iPhone 15",
+            },
+        ),
+        (
+            "config --global --get iOS.Xcode.device",
+            {
+                "global_scope": True,
+                "get": "iOS.Xcode.device",
+                "unset": None,
+                "do_list": False,
+                "key": None,
+                "value": None,
+            },
+        ),
+        (
+            "config --unset android.device",
+            {
+                "global_scope": False,
+                "get": None,
+                "unset": "android.device",
+                "do_list": False,
+                "key": None,
+                "value": None,
+            },
+        ),
+    ],
+)
+def test_config_command(console, cmdline, expected_options):
+    """``briefcase config`` returns the Config command."""
+    cmd, options, overrides = do_cmdline_parse(cmdline, console)
+
+    assert isinstance(cmd, ConfigCommand)
+    assert cmd.platform == "all"
+    assert cmd.output_format == ""
+    assert cmd.console.input_enabled
+    assert cmd.console.verbosity == LogLevel.INFO
+    assert options == expected_options
+    assert overrides == {}
 
 
 # Common tests for dev and run commands.
