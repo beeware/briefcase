@@ -243,7 +243,7 @@ Additional content that will be added verbatim just before the closing `</activi
 
 ### `base_theme`
 
-The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`. New Toga projects set this to `Theme.Material3.DayNight`, which follows the device's light or dark mode.
+The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`.
 
 <a name="android.build_gradle_dependencies"><!-- needed for compatibility with 0.3.25 docs build -->
 
