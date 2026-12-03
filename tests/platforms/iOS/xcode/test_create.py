@@ -48,13 +48,27 @@ def test_finalize_default_min_os_version(create_command, first_app_config):
     assert finalized_app_config.min_os_version == "17.0"
 
 
-def test_finalize_explicit_min_os_version(create_command, first_app_config):
+@pytest.mark.parametrize(
+    ("value", "finalized"),
+    [
+        pytest.param("24.5", "24.5", id="str"),
+        pytest.param("24.5.1", "24.5", id="long-str"),
+        pytest.param(24, "24.0", id="int"),
+        pytest.param(None, "17.0", id="None"),
+    ],
+)
+def test_finalize_explicit_min_os_version(
+    create_command,
+    first_app_config,
+    value,
+    finalized,
+):
     """If the app explicitly specifies a min OS version, that version takes priority."""
-    first_app_config.min_os_version = "24.5"
+    first_app_config.min_os_version = value
 
     finalized_app_config = create_command.finalize_app_config(first_app_config)
 
-    assert finalized_app_config.min_os_version == "24.5"
+    assert finalized_app_config.min_os_version == finalized
 
 
 @pytest.mark.parametrize(
