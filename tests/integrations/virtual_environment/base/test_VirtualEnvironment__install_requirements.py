@@ -144,21 +144,8 @@ def test_install_requirements_path_formats(
 @pytest.mark.parametrize(
     ("platform", "arch", "min_os_version", "args"),
     [
-        ("macOS", "arm64", None, ["--platform", "macosx_11_0_arm64"]),
         ("macOS", "arm64", "12.3", ["--platform", "macosx_12_3_arm64"]),
-        ("macOS", "x86_64", None, ["--platform", "macosx_11_0_x86_64"]),
         ("macOS", "x86_64", "12.3", ["--platform", "macosx_12_3_x86_64"]),
-        (
-            "iphoneos",
-            "arm64",
-            None,
-            [
-                "--platform",
-                "ios_13_0_arm64_iphoneos",
-                "--extra-index-url",
-                "https://pypi.anaconda.org/beeware/simple",
-            ],
-        ),
         (
             "iphoneos",
             "arm64",
@@ -166,17 +153,6 @@ def test_install_requirements_path_formats(
             [
                 "--platform",
                 "ios_16_4_arm64_iphoneos",
-                "--extra-index-url",
-                "https://pypi.anaconda.org/beeware/simple",
-            ],
-        ),
-        (
-            "iphonesimulator",
-            "arm64",
-            None,
-            [
-                "--platform",
-                "ios_13_0_arm64_iphonesimulator",
                 "--extra-index-url",
                 "https://pypi.anaconda.org/beeware/simple",
             ],
@@ -196,7 +172,7 @@ def test_install_requirements_path_formats(
         ("windows", "ARM64", None, []),
         ("linux", "x86_64", None, []),
         ("linux", "aarch64", None, []),
-        ("android", "arm64_v8a", None, []),
+        ("android", "arm64_v8a", 24, []),
     ],
 )
 @pytest.mark.parametrize("preexisting", [True, False])
