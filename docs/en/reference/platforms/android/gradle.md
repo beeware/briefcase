@@ -116,7 +116,7 @@ Android allows for some customization of the colors used by your app:
 
 * [`base_theme`][] is used to set the base Android theme.
 * [`accent_color`][] is used as a subtle highlight throughout your app to call attention to key elements. It's used on things like form labels and inputs.
-* [`primary_color`][] is the main branding color of the app. Material 3 themes (the default) use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
+* [`primary_color`][] is the main branding color of the app. Material 3 themes use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
 * [`primary_color_dark`][] is used alongside the primary color to color the status bar at the top of the screen.
 * [`primary_text_color`][] is the color of text and icons drawn on the primary color, such as button labels.
 * [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
@@ -243,13 +243,13 @@ Additional content that will be added verbatim just before the closing `</activi
 
 ### `base_theme`
 
-The base theme for the application. Defaults to `Theme.Material3.DayNight`, which follows the device's light or dark mode.
+The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`.
 
 <a name="android.build_gradle_dependencies"><!-- needed for compatibility with 0.3.25 docs build -->
 
 ### `build_gradle_dependencies`
 
-The list of libraries that should be linked into the Android application, in addition to `androidx.appcompat:appcompat` and `com.google.android.material:material`, which are always linked. Each library should be a versioned Maven package specifier.
+The list of libraries that should be linked into the Android application, in addition to `androidx.appcompat:appcompat`, which is always linked. Each library should be a versioned Maven package specifier.
 
 Some Toga widgets need additional libraries. New Toga projects list these libraries as comments in this setting, so you can enable the ones your app uses.
 
