@@ -4,12 +4,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from briefcase.integrations.virtual_environment import VirtualEnvironment
+from briefcase.platforms.iOS import iOSMixin
 
 from ....utils import create_file, create_plist_file
 
 
 @pytest.fixture
 def first_app_generated(first_app_config, tmp_path):
+    # Finalize the app config with iOS details
+    first_app_config.min_os_version = iOSMixin.min_iOS_version
+
     # Create the briefcase.toml file
     create_file(
         tmp_path

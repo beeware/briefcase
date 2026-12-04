@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import tomli_w
 from packaging.version import Version
 
-from briefcase.config import EnvManagerT, FinalizedAppConfig
+from briefcase.config import DraftAppConfig, EnvManagerT, FinalizedAppConfig
 from briefcase.exceptions import BriefcaseCommandError, NotarizationInterrupted
 from briefcase.integrations.subprocess import (
     get_process_id_by_command,
@@ -96,6 +96,7 @@ class macOSMixin(_MixinBase):
     # 0.3.20 introduced a framework-based support package.
     platform_target_version: str | None = "0.3.20"
     hidden_app_properties: Collection[str] = {"permission", "entitlement"}
+    min_macOS_version = "11.0"
 
     def bundle_package_path(self, app) -> Path:
         return self.binary_path(app)
@@ -124,6 +125,18 @@ class macOSMixin(_MixinBase):
                 )
 
         super().verify_tools()
+
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a min_os_version
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_macOS_version
+
+        # Ensure that the min_os_version value is a string with exactly 1
+        # decimal point; 27 -> "27.0"; "15.1.2" -> "15.1"
+        app.min_os_version = ".".join([*str(app.min_os_version).split("."), "0"][:2])
+
+        return super().finalize_app_config(app)
 
     def verify_app(self, app: FinalizedAppConfig):
         super().verify_app(app)
@@ -375,14 +388,10 @@ class macOSCreateMixin(AppPackagesMergeMixin):
                 support_min_version = versions.get("Min macOS version", "11.0")
 
         # Check that the app's definition is compatible with the support package
-        # If the app doesn't specify a minimum version, use the support package
-        # minimum version as a default.
-        macOS_min_version = getattr(app, "min_os_version", support_min_version)
-
-        if Version(macOS_min_version) < Version(support_min_version):
+        if Version(app.min_os_version) < Version(support_min_version):
             raise BriefcaseCommandError(
                 "Your macOS app specifies a minimum macOS version of "
-                f"{macOS_min_version}, but the support package only supports "
+                f"{app.min_os_version}, but the support package only supports "
                 f"{support_min_version}"
             )
 
@@ -403,13 +412,13 @@ class macOSCreateMixin(AppPackagesMergeMixin):
                 requires,
                 allow_editable=False,
                 require_binary=self.require_binary_installs,
-                min_os_version=macOS_min_version,
+                min_os_version=app.min_os_version,
                 extra_installer_args=app.requirement_installer_args,
                 install_path=host_app_packages_path,
                 install_hint=f"""
 
 This may be because an {self.tools.host_arch} wheel that is compatible with
-Python {self.python_version_tag} and a minimum macOS version of {macOS_min_version}
+Python {self.python_version_tag} and a minimum macOS version of {app.min_os_version}
 is not available.
 """,
             )
@@ -455,13 +464,13 @@ is not available.
                         ],
                         allow_editable=False,
                         require_binary=self.require_binary_installs,
-                        min_os_version=macOS_min_version,
+                        min_os_version=app.min_os_version,
                         extra_installer_args=app.requirement_installer_args,
                         install_path=other_app_packages_path,
                         install_hint=f"""
 
 This may be because an {other_arch} wheel that is compatible with
-Python {self.python_version_tag} and a minimum macOS version of {macOS_min_version}
+Python {self.python_version_tag} and a minimum macOS version of {app.min_os_version}
 is not available.
 
 You may need to build a non-universal app by setting:

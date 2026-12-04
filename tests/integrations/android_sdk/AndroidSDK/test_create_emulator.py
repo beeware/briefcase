@@ -84,7 +84,7 @@ def test_create_emulator(
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)
@@ -115,7 +115,7 @@ def test_default_name(mock_tools, android_sdk, tmp_path):
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)
@@ -137,7 +137,7 @@ def test_default_name_skinless(mock_tools, android_sdk, tmp_path):
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)
@@ -169,7 +169,7 @@ def test_default_name_with_collisions(mock_tools, android_sdk, tmp_path):
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)
@@ -340,7 +340,7 @@ def test_system_image_selection(mock_tools, android_sdk, tmp_path):
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)
@@ -366,7 +366,7 @@ def test_no_available_system_images(mock_tools, android_sdk, tmp_path):
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # No system image detected
     with pytest.raises(BriefcaseCommandError):

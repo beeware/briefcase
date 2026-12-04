@@ -19,18 +19,14 @@ from briefcase.commands import (
     RunCommand,
     UpdateCommand,
 )
-from briefcase.config import EnvManagerT, FinalizedAppConfig
+from briefcase.config import DraftAppConfig, EnvManagerT, FinalizedAppConfig
 from briefcase.console import ANSI_ESC_SEQ_RE_DEF
 from briefcase.debuggers.base import (
     AppPackagesPathMappings,
     DebuggerConnectionMode,
 )
 from briefcase.exceptions import BriefcaseCommandError, BriefcaseConfigError
-from briefcase.integrations.android_sdk import (
-    ADB,
-    AndroidSDK,
-    min_api_level,
-)
+from briefcase.integrations.android_sdk import ADB, AndroidSDK
 from briefcase.integrations.subprocess import SubprocessArgT
 from briefcase.integrations.virtual_environment import VirtualEnvironment
 
@@ -91,6 +87,7 @@ class GradleMixin(_MixinBase):
     platform_target_version = "0.4.7"
     hidden_app_properties: Collection[str] = {"permission", "feature"}
     app_template_hash = "sha1:612d9a2be9b62fdcd94a14e95be6ee60ba216661"
+    min_android_sdk_level = 24
 
     @property
     def packaging_formats(self):
@@ -179,6 +176,17 @@ class GradleMixin(_MixinBase):
             # See #1425 for details.
             encoding=self.tools.system_encoding,
         )
+
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a `min_os_version`
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_android_sdk_level
+
+        # Ensure that the `min_os_version` is an int so it can be compared numerically
+        app.min_os_version = int(app.min_os_version)
+
+        return super().finalize_app_config(app)
 
     def verify_tools(self):
         """Verify that the Android APK tools in `briefcase` will operate on this system,
@@ -290,14 +298,12 @@ class GradleMixin(_MixinBase):
             version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
 
         dependencies = getattr(app, "build_gradle_dependencies", [])
-        min_os_version = min_api_level(app)
 
         return {
             "version_code": version_code,
             "safe_formal_name": safe_formal_name(app.formal_name),
             "build_gradle_dependencies": {"implementation": dependencies},
             "ndk": {"abi_filters": self.android_abis(app)},
-            "min_os_version": min_os_version,
         }
 
 
@@ -369,7 +375,7 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
                     requires,
                     allow_editable=False,
                     require_binary=self.require_binary_installs,
-                    min_os_version=getattr(app, "min_os_version", "24"),
+                    min_os_version=app.min_os_version,
                     extra_installer_args=app.requirement_installer_args,
                     install_path=app_packages_path / abi,
                     install_hint=(

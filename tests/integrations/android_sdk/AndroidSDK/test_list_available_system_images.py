@@ -4,8 +4,10 @@ from textwrap import dedent
 import pytest
 
 from briefcase.exceptions import BriefcaseCommandError
-from briefcase.integrations.android_sdk import ANDROID_MIN_OS_VERSION
 from briefcase.integrations.base import ToolCache
+
+# The actual min Android SDK is defined in the GradleMixin
+ANDROID_MIN_OS_VERSION = 24
 
 
 @pytest.fixture

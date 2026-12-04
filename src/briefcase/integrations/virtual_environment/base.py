@@ -101,13 +101,13 @@ class VirtualEnvironment(ABC):
 
     def platform_tag(self, min_os_version: str | None):
         if self.platform == "macOS":
-            min_os_tag = (min_os_version or "11.0").replace(".", "_")
+            min_os_tag = min_os_version.replace(".", "_")
             return f"macosx_{min_os_tag}_{self.arch}"
         elif self.platform in {"iphoneos", "iphonesimulator"}:
-            min_os_tag = (min_os_version or "13.0").replace(".", "_")
+            min_os_tag = min_os_version.replace(".", "_")
             return f"ios_{min_os_tag}_{self.arch}_{self.platform}"
         elif self.platform == "android":
-            return f"android_{min_os_version or '24'}_{self.arch.replace('-', '_')}"
+            return f"android_{min_os_version}_{self.arch.replace('-', '_')}"
         else:
             # No --platform flag needed
             return None

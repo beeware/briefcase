@@ -731,14 +731,11 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
             support_min_version = versions.get("Min iOS version", "13.0")
 
         # Check that the app's definition is compatible with the support package.
-        # If the app doesn't specify a minimum version, use the support package
-        # minimum version as a default.
-        ios_min_version = getattr(app, "min_os_version", support_min_version)
-
-        if Version(ios_min_version) < Version(support_min_version):
+        if Version(app.min_os_version) < Version(support_min_version):
             raise BriefcaseCommandError(
-                f"Your iOS app specifies a minimum iOS version of {ios_min_version}, "
-                f"but the support package only supports {support_min_version}"
+                "Your iOS app specifies a minimum iOS version of "
+                f"{app.min_os_version}, but the support package only "
+                f"supports {support_min_version}"
             )
 
         # Perform the initial install pass targeting the "iphoneos" platform
@@ -749,13 +746,13 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
                 requires,
                 allow_editable=False,
                 require_binary=self.require_binary_installs,
-                min_os_version=ios_min_version,
+                min_os_version=app.min_os_version,
                 extra_installer_args=app.requirement_installer_args,
                 install_path=app_packages_path.parent / "app_packages.iphoneos",
                 install_hint=f"""
 
 This may be because the `iphoneos` wheels that are available are not compatible
-with Python {self.python_version_tag} and a minimum iOS version of {ios_min_version}.
+with Python {self.python_version_tag} and a minimum iOS version of {app.min_os_version}.
 """,
             )
 
@@ -775,7 +772,7 @@ with Python {self.python_version_tag} and a minimum iOS version of {ios_min_vers
                 requires,
                 allow_editable=False,
                 require_binary=self.require_binary_installs,
-                min_os_version=ios_min_version,
+                min_os_version=app.min_os_version,
                 extra_installer_args=app.requirement_installer_args,
                 install_path=app_packages_path.parent / "app_packages.iphonesimulator",
                 install_hint=f"""
@@ -783,7 +780,7 @@ with Python {self.python_version_tag} and a minimum iOS version of {ios_min_vers
 This may indicate that an `iphoneos` wheel could be found, but an
 `iphonesimulator` wheel could not be found; or that the `iphonesimulator`
 binary wheels that are available are not compatible with
-Python {self.python_version_tag} and a minimum iOS version of {ios_min_version}.
+Python {self.python_version_tag} and a minimum iOS version of {app.min_os_version}.
 """,
             )
 
