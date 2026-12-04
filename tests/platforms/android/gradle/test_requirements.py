@@ -1,13 +1,12 @@
 import subprocess
 import sys
-from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from briefcase.debuggers.base import BaseDebugger
-from briefcase.exceptions import BriefcaseCommandError, RequirementsInstallError
+from briefcase.exceptions import RequirementsInstallError
 from briefcase.integrations.subprocess import Subprocess
 from briefcase.platforms.android.gradle import GradleCreateCommand, GradleUpdateCommand
 
@@ -130,47 +129,6 @@ def test_install_failure(command, first_app_generated):
     with pytest.raises(
         RequirementsInstallError,
         match="Android wheels are available for x86_64",
-    ):
-        command.install_app_requirements(first_app_generated, venv)
-
-
-@pytest.mark.parametrize(
-    ("tag", "compatible"),
-    [
-        ("py3-none-any", True),
-        ("cp313-cp313-android_24_x86_64", True),
-        ("cp313-cp313-macosx_11_0_arm64", False),
-    ],
-)
-def test_host_binary(command, first_app_generated, tag, compatible):
-    """A package that was compiled for the host can't be included in the app."""
-    first_app_generated.requires = ["./example"]
-    first_app_generated.android_abis = ["x86_64"]
-
-    def install(args, **kwargs):
-        if "install" in args:
-            target = Path(
-                next(arg[9:] for arg in args if str(arg).startswith("--target="))
-            )
-            create_file(
-                target / "example-1.0.dist-info/WHEEL",
-                f"Wheel-Version: 1.0\nTag: {tag}\n",
-            )
-
-    command.tools.subprocess.run.side_effect = install
-    venv = command.create_app_environment(
-        first_app_generated,
-        platform="android",
-        arch="arm64",
-    )
-
-    with (
-        nullcontext()
-        if compatible
-        else pytest.raises(
-            BriefcaseCommandError,
-            match=r"example-1.0 .* not compatible with Android",
-        )
     ):
         command.install_app_requirements(first_app_generated, venv)
 

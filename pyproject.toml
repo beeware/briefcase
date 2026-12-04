@@ -71,8 +71,9 @@ dependencies = [
     "pip >= 26.2.2",
     "setuptools >= 60",
     "wheel >= 0.37",
-    # Replace this pin with a release requirement once xbuild PR #108 is released.
-    "xbuild @ git+https://github.com/beeware/xbuild.git@95eb40d5f37caf4abca6dd502111d2196fd456e3",
+    # Replace this pin with a release requirement once xbuild releases the fix for running
+    # pip in an Android environment on Windows.
+    "xbuild @ git+https://github.com/kattni/xbuild.git@3355c4e8e698d0228097de6db8ce42d7f9a0de7e",
     #
     # For the remaining packages: We set the lower version limit to the lowest possible
     # version that satisfies our API needs. If the package uses semver, we set a limit
