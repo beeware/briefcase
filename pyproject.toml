@@ -73,7 +73,7 @@ dependencies = [
     "wheel >= 0.37",
     # Replace this pin with a release requirement once xbuild releases the fix for running
     # pip in an Android environment on Windows, and support for 32-bit ARM Android.
-    "xbuild @ git+https://github.com/kattni/xbuild.git@a9d271817dad2dc1dfad09e48e941a7161f3f4d1",
+    "xbuild @ git+https://github.com/beeware/xbuild.git@40a724e4341597a1aaa1df8f6b982a9e2067cb44",
     #
     # For the remaining packages: We set the lower version limit to the lowest possible
     # version that satisfies our API needs. If the package uses semver, we set a limit
