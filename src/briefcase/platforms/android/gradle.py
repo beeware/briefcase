@@ -90,7 +90,7 @@ class GradleMixin(_MixinBase):
     platform = "android"
     platform_target_version = "0.4.7"
     hidden_app_properties: Collection[str] = {"permission", "feature"}
-    app_template_hash = "sha1:4694bb0af97a0a1384f28ed6ab2bfa41edcc186c"
+    app_template_hash = "sha1:612d9a2be9b62fdcd94a14e95be6ee60ba216661"
 
     @property
     def packaging_formats(self):
