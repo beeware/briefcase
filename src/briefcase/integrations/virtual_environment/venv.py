@@ -70,7 +70,11 @@ class VenvVirtualEnvironment(VirtualEnvironment):
                         "--platform",
                         "android",
                         "--arch",
-                        {"arm64-v8a": "aarch64", "x86_64": "x86_64"}[self.arch],
+                        {
+                            "arm64-v8a": "aarch64",
+                            "armeabi-v7a": "armv7l",
+                            "x86_64": "x86_64",
+                        }[self.arch],
                     ]
                 else:
                     args = ["venv"]

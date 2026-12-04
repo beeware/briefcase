@@ -101,16 +101,26 @@ def test_support_package_filename(create_command):
     )
 
 
-@pytest.mark.parametrize("version", [(3, 11, 9), (3, 12, 10), (3, 13, 0)])
+@pytest.mark.parametrize(
+    ("version", "abi", "arch"),
+    [
+        ((3, 11, 9), "arm64-v8a", "aarch64"),
+        ((3, 11, 9), "armeabi-v7a", "armv7l"),
+        ((3, 12, 10), "arm64-v8a", "aarch64"),
+        ((3, 13, 0), "arm64-v8a", "aarch64"),
+    ],
+)
 def test_create_app_environment(
     create_command,
     first_app_generated,
     tmp_path,
     version,
+    abi,
+    arch,
 ):
     """Android dependencies are installed using an Android cross environment."""
     create_command.tools.subprocess = MagicMock(spec_set=Subprocess)
-    first_app_generated.android_abis = ["arm64-v8a"]
+    first_app_generated.android_abis = [abi]
     create_command.tools.sys.version_info = version
 
     venv = create_command.create_app_environment(
@@ -120,7 +130,7 @@ def test_create_app_environment(
     )
 
     assert venv.platform == "android"
-    assert venv.arch == "arm64-v8a"
+    assert venv.arch == abi
     create_command.tools.subprocess.run.assert_called_once_with(
         [
             sys.executable,
@@ -129,9 +139,9 @@ def test_create_app_environment(
             "--platform",
             "android",
             "--arch",
-            "aarch64",
+            arch,
             "--without-pip",
-            tmp_path / "base_path/.briefcase/first-app/venv-android-arm64-v8a",
+            tmp_path / f"base_path/.briefcase/first-app/venv-android-{abi}",
         ],
         check=True,
     )
@@ -242,23 +252,26 @@ def test_build_gradle_dependencies(create_command, first_app_config, input, outp
 
 
 @pytest.mark.parametrize(
-    ("input", "abi_filters"),
+    ("version", "input", "abi_filters"),
     [
-        (None, ["arm64-v8a", "x86_64"]),
-        ([], ["arm64-v8a", "x86_64"]),
-        (["arm64-v8a"], ["arm64-v8a"]),
-        (["arm64-v8a", "x86_64"], ["arm64-v8a", "x86_64"]),
-        (["arm64-v8a", "arm64-v8a"], ["arm64-v8a"]),
+        ((3, 11, 9), None, ["arm64-v8a", "armeabi-v7a", "x86_64"]),
+        ((3, 13, 0), None, ["arm64-v8a", "x86_64"]),
+        ((3, 13, 0), [], ["arm64-v8a", "x86_64"]),
+        ((3, 13, 0), ["arm64-v8a"], ["arm64-v8a"]),
+        ((3, 13, 0), ["arm64-v8a", "x86_64"], ["arm64-v8a", "x86_64"]),
+        ((3, 13, 0), ["arm64-v8a", "arm64-v8a"], ["arm64-v8a"]),
     ],
 )
 def test_android_abis(
     create_command,
     first_app_config,
+    version,
     input,
     abi_filters,
 ):
     """Validate that create adds android ABIs to the template context as
     ndk.abi_filters."""
+    create_command.tools.sys.version_info = version
     if input is not None:
         first_app_config.android_abis = input
 
@@ -266,8 +279,15 @@ def test_android_abis(
     assert context["ndk"] == {"abi_filters": abi_filters}
 
 
-@pytest.mark.parametrize("version", [(3, 11, 9), (3, 12, 10), (3, 13, 0)])
-@pytest.mark.parametrize("abi", ["invalid-abi", "armeabi-v7a", "x86"])
+@pytest.mark.parametrize(
+    ("version", "abi"),
+    [
+        ((3, 11, 9), "invalid-abi"),
+        ((3, 11, 9), "x86"),
+        ((3, 12, 10), "armeabi-v7a"),
+        ((3, 13, 0), "armeabi-v7a"),
+    ],
+)
 def test_unsupported_android_abi(
     create_command,
     first_app_generated,

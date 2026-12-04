@@ -199,7 +199,7 @@ The following options can be added to the `tool.briefcase.app.<appname>.android`
 
 ### `android_abis`
 
-A list of strings that explicitly specifies the Android ABIs (platforms) the app will support. The supported ABIs are `arm64-v8a` and `x86_64`; both are included by default. The 32-bit `armeabi-v7a` and `x86` ABIs are not supported, including on Python 3.11. Briefcase installs Python dependencies for each selected ABI and sets the corresponding `abiFilters` in the Android app's `build.gradle` file. Regenerate the project with `briefcase create android` after changing this setting so Gradle uses the updated ABI filters.
+A list of strings that explicitly specifies the Android ABIs (platforms) the app will support. The supported ABIs are `arm64-v8a` and `x86_64`, plus the 32-bit `armeabi-v7a` on Python 3.11; all the supported ABIs are included by default. The 32-bit `x86` ABI is not supported. Briefcase installs Python dependencies for each selected ABI and sets the corresponding `abiFilters` in the Android app's `build.gradle` file. Regenerate the project with `briefcase create android` after changing this setting so Gradle uses the updated ABI filters.
 
 For example, specifying:
 

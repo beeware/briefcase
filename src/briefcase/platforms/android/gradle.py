@@ -86,7 +86,7 @@ class GradleMixin(_MixinBase):
     platform = "android"
     platform_target_version = "0.4.7"
     hidden_app_properties: Collection[str] = {"permission", "feature"}
-    app_template_hash = "sha1:612d9a2be9b62fdcd94a14e95be6ee60ba216661"
+    app_template_hash = "sha1:632d0f4af9b68e2ff888e2f9ac5a48576318cda2"
     min_android_sdk_level = 24
 
     @property
@@ -107,9 +107,12 @@ class GradleMixin(_MixinBase):
         """Return the Android ABIs included in the app.
 
         :param app: The config object for the app.
-        :returns: The configured ABIs, or the default 64-bit ABIs.
+        :returns: The configured ABIs, or every ABI supported by the Python version.
         """
         defaults = ["arm64-v8a", "x86_64"]
+        # Python 3.11 is the last version available for 32-bit ARM.
+        if self.tools.sys.version_info[:2] == (3, 11):
+            defaults.insert(1, "armeabi-v7a")
         supported = set(defaults)
         abis = getattr(app, "android_abis", None) or defaults
         for abi in abis:
