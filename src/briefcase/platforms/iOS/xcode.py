@@ -1101,7 +1101,7 @@ class iOSXcodeRunCommand(iOSXcodeMixin, RunCommand):
                     "xcrun",
                     "simctl",
                     "launch",
-                    "--console",
+                    "--console-pty",
                     self.target_device.udid,
                     app.bundle_identifier,
                     *passthrough,
