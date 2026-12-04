@@ -142,6 +142,8 @@ If this setting is set to `False`, the installer will include the checkbox, but 
 
 If this setting is undefined, or set to an empty string, the installer will not include an option to create a shortcut, and no shortcut will be created.
 
+If the MSI defines a shortcut option, the `DESKTOP_SHORTCUT` environment variable can be used to control the behavior of the installer when running in unattended/quiet mode (i.e., `msiexec /qn`). A value of `1` will enable creation of a shortcut; `0` will disable shortcut creation.
+
 ### `dotnet_rollforward`
 
 The version roll-forward policy used when checking for compatible runtimes. Defaults to `"LatestMinor"`. This maps directly to .NET's [roll-forward behavior](https://learn.microsoft.com/en-us/dotnet/core/versions/selection#control-roll-forward-behavior). Valid values are:
@@ -342,3 +344,7 @@ The MSI installer format can be thought of as managing a database - the MSI file
 If you write files into the application folder, or you use a post-install or pre-uninstall script that modifies files in the application folder, you must ensure that everything that is installed by the MSI can be removed by the MSI on uninstallation. If the uninstallation process cannot remove files or directories that were originally added by the installer - either because the files have been removed, or because a folder isn't empty - then registry entries tied to that installer will remain in the registry after completion of the installation.
 
 For example, consider an installer that creates a `data` folder in the app, containing 2 files `a.dat` and `b.dat`. The MSI installer has a post-installation script that deletes `b.dat`, and adds `c.dat`. When the uninstallation process is executed, registry entries for `data/b.dat` and `data` will remain in the registry. A well-behaved app should *not* delete content that the MSI app installed; and it should not leave content in locations that would prevent the MSI from removing content that the MSI installed.
+
+### Interpreting authors as product owners
+
+An app can have more than one author. However, when [`use_full_install_path`][] is enabled (as it is by default), a Windows app is installed in folder matching the company that produced the app. Briefcase will use the name of the first author listed in the app's [`authors`][] setting as the company name.

@@ -28,6 +28,8 @@ BeeWare's
 blobless
 BMP
 breakpoint
+Briefcase
+Briefcase's
 Bugfix
 Bugfixes
 CachyOS
@@ -37,6 +39,7 @@ CFBundleExecutable
 CFBundleTypeRole
 Chaquopy
 checkmarks
+CI
 cibuildwheel
 CLI
 cmd
@@ -75,6 +78,7 @@ Flatpak
 FlatPak
 Flatpaks
 fosstodon
+framework's
 Freedesktop
 FreeDesktop
 geolocation
@@ -90,12 +94,17 @@ helloworld
 hoc
 hostname
 HTTPS
+HTTPX
 IANA
 iCloud
+ID's
+identity's
 IDEs
 indygreg's
 installable
+installer's
 iOS
+iPadOS
 jarsigner
 JDK
 jks
@@ -134,9 +143,11 @@ NFS
 NSIS
 NumPy
 OpenJDK
+OpenSSL
 openSUSE
 OpenSuSE
 OSX
+passcode
 passthrough
 Passthrough
 pbb
@@ -215,8 +226,11 @@ subprocess
 subprocesses
 TCP
 templated
+TestFlight
 Tk
 Tkinter
+Toga
+Toga's
 toml
 toolkits
 Toolset
@@ -251,6 +265,7 @@ verbing
 visionOS
 VM
 VOC
+VPN
 watchOS
 Wayland
 WearOS
@@ -261,5 +276,6 @@ Wunjo
 Xauth
 xbuild
 Xcode
+Xcode's
 Xr
 Xs

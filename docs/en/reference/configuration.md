@@ -20,12 +20,13 @@ The configuration sections are tool specific, and start with the prefix `tool.br
 
 The location of the `pyproject.toml` file is treated as the root of the project definition. Briefcase should be invoked in a directory that contains a `pyproject.toml` file, and all relative file path references contained in the `pyproject.toml` file will be interpreted relative to the directory that contains the `pyproject.toml` file.
 
-Changes to these options will not take effect until you run the appropriate `briefcase` command:
+Briefcase will detect changes to most of these settings, and will automatically re-run `briefcase create` in response. However, there are some settings that require an explicit command to trigger an update:
 
 - For [`sources`][], run `briefcase update`, or pass the `-u` option to `briefcase build` or `briefcase run`.
+- For [`test_sources`][], run `briefcase update --test`, or pass the `-u` option to `briefcase build --test` or `briefcase run --test`.
 - For [`requires`][], run `briefcase update -r`, or pass the `-r` option to `briefcase build` or `briefcase run`.
+- For [`test_requires`][], run `briefcase update --test -r`, or pass the `-r` option to `briefcase build --test` or `briefcase run --test`.
 - For [`icon`][] (including an [`document_type_id.icon`][icon] definition in a document type), run `briefcase update --update-resources`, or pass the `--update-resources` option to `briefcase build` or `briefcase run`.
-- For any other options, you'll need to re-run `briefcase create`.
 
 ## Configuration sections
 
@@ -97,13 +98,19 @@ Examples of valid version strings:
 
 ### Optional values
 
-#### `author`
+#### `authors`
 
-The person or organization responsible for the project.
+A list containing the names and/or contact email addresses of people who originally created the project, in [PEP 621 format](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#authors-maintainers) for authors.
 
-#### `author_email`
+```toml
+authors = [
+    {name = "Jane Developer", email = "jane@example.com"},
+]
+```
 
-The contact email address for the person or organization responsible for the project.
+#### `default_app`
+
+The app that `briefcase run` and `briefcase dev` start when no `-a`/`--app` option is given and the project defines more than one app. It must name an app defined in the project; naming an undefined app is a configuration error. When no default app is configured, the app selection menu is shown, and passing `-a` with no value still shows that menu, with the configured default app selected.
 
 #### `env_manager`
 
@@ -154,7 +161,7 @@ The only time `sources` is *not* required is if you are is [packaging an externa
 
 #### `accent_color`
 
-A hexadecimal RGB color value (e.g., `#D81B60`) for a subtle secondary color to be used throughout an application to call attention to key elements. This setting is only used if the platform allows color modification, otherwise it is ignored.
+A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). Used as subtle secondary color to be used throughout an application to call attention to key elements. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
 #### `allow_subprocesses`
 
@@ -268,11 +275,15 @@ A string describing the minimum OS version that the generated app will support. 
 
 #### `primary_color`
 
-A hexadecimal RGB color value (e.g., `#008577`) to use as the primary color for the application. This setting is only used if the platform allows color modification, otherwise it is ignored.
+A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). Used as the primary color for the application. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
 #### `primary_color_dark`
 
-A hexadecimal RGB color value (e.g., `#008577`) used alongside the primary color. This setting is only used if the platform allows color modification, otherwise it is ignored.
+A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). This color is used alongside the primary color. This setting is only used if the platform allows color modification, otherwise it is ignored.
+
+#### `primary_text_color`
+
+A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). This color is used for text and icons drawn on the primary color, such as button labels. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
 #### `requirement_installer_args`
 
@@ -521,7 +532,7 @@ The following `[project]` metadata keys will be used by Briefcase if they are av
 - `name` is normalized and maps to the Briefcase [`project_name`][] setting.
 - `version` maps to the same key in Briefcase.
 - `license` and `license-files` map to the same key in Briefcase. Legacy formats for these keys will be [coerced into PEP 639 format][license-definitions].
-- `authors` The `email` and `name` keys of the first value in the `authors` setting map to [`author`][] and [`author_email`][].
+- `authors` maps to the same key in Briefcase.
 - `dependencies` maps to the Briefcase [`requires`][] setting. This is a cumulative setting; any packages defined in the [`requires`][] setting at the `[tool.briefcase]` level will be appended to the packages defined with `dependencies` at the `[project]` level.
 - `description` maps to the same key in Briefcase.
 - `test` in an `[project.optional-dependencies]` section maps to [`test_requires`][]., As with `dependencies`/[`requires`][], this is a cumulative setting.

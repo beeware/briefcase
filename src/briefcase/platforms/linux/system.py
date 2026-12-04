@@ -5,6 +5,7 @@ import re
 import subprocess
 import tarfile
 from collections.abc import Collection
+from email.utils import formataddr
 from pathlib import Path
 from typing import cast
 
@@ -65,6 +66,7 @@ class LinuxSystemMixin(LinuxMixin):
     supported_host_os: Collection[str] = {"Linux"}
     supports_external_packaging = True
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
+    app_template_hash = "sha1:577416d8df8d91a1a8866dd45e0ec945dcce662c"
 
     def build_path(self, app):
         # Override the default build path to use the vendor name,
@@ -88,7 +90,7 @@ class LinuxSystemMixin(LinuxMixin):
         return self.project_path(app)
 
     def rpm_tag(self, app):
-        if app.target_vendor == "fedora":
+        if app.target_vendor in {"fedora", "nobara"}:
             return f"fc{app.target_codename}"
         else:
             return f"el{app.target_codename}"
@@ -466,6 +468,41 @@ Unable to build {app.app_name} due to missing system dependencies. Run:
 to install the missing dependencies, and re-run Briefcase.
 """)
 
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        app = cast(LinuxSystemAppConfig, app)
+        context = super().output_format_template_context(app)
+
+        # Linux system templates use the target codename, rather than
+        # the format "system" as the leaf of the bundle path
+        context["format"] = app.target_codename
+
+        # The base template context includes the host Python version;
+        # override that with an app-specific Python version, allowing
+        # for the app to be built with the system Python.
+        context["python_version"] = app.python_version_tag
+
+        # Add the docker base image
+        context["docker_base_image"] = app.target_image
+
+        # Add the vendor base
+        context["vendor_base"] = app.target_vendor_base
+
+        # Use the non-root user if Docker is not mapping usernames. Also use a non-root
+        # user if we're on macOS; user mapping doesn't alter Docker operation, but some
+        # packaging tools (e.g., Arch's makepkg) don't like running as root. If we're
+        # not using Docker, this will fall back to the template default, which should be
+        # enabling the root user. This might cause problems later, but it's part of a
+        # much bigger "does the project need to be updated in light of configuration
+        # changes" problem.
+        try:
+            context["use_non_root_user"] = (
+                self.tools.host_os == "Darwin" or not self.tools.docker.is_user_mapped
+            )
+        except AttributeError:
+            pass  # ignore if not using Docker
+
+        return context
+
 
 class LinuxSystemDockerMixin(LinuxSystemMixin):
     # Add options to allow the use of Docker.
@@ -776,42 +813,6 @@ class LinuxSystemCreateCommand(
     LinuxSystemDockerMixin, LocalRequirementsMixin, CreateCommand
 ):
     description = "Create and populate a Linux system project."
-    app_template_hash = "sha1:577416d8df8d91a1a8866dd45e0ec945dcce662c"
-
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        app = cast(LinuxSystemAppConfig, app)
-        context = super().output_format_template_context(app)
-
-        # Linux system templates use the target codename, rather than
-        # the format "system" as the leaf of the bundle path
-        context["format"] = app.target_codename
-
-        # The base template context includes the host Python version;
-        # override that with an app-specific Python version, allowing
-        # for the app to be built with the system Python.
-        context["python_version"] = app.python_version_tag
-
-        # Add the docker base image
-        context["docker_base_image"] = app.target_image
-
-        # Add the vendor base
-        context["vendor_base"] = app.target_vendor_base
-
-        # Use the non-root user if Docker is not mapping usernames. Also use a non-root
-        # user if we're on macOS; user mapping doesn't alter Docker operation, but some
-        # packaging tools (e.g., Arch's makepkg) don't like running as root. If we're
-        # not using Docker, this will fall back to the template default, which should be
-        # enabling the root user. This might cause problems later, but it's part of a
-        # much bigger "does the project need to be updated in light of configuration
-        # changes" problem.
-        try:
-            context["use_non_root_user"] = (
-                self.tools.host_os == "Darwin" or not self.tools.docker.is_user_mapped
-            )
-        except AttributeError:
-            pass  # ignore if not using Docker
-
-        return context
 
 
 class LinuxSystemUpdateCommand(LinuxSystemCreateCommand, UpdateCommand):
@@ -1031,6 +1032,19 @@ class LinuxSystemDevCommand(LinuxSystemMixin, DevCommand):
         """
         self.verify_system_packages(app)
         super().install_dev_requirements(app, venv, **options)
+
+
+def all_maintainers(app):
+    """All authors of an app, formatted as RFC 822 addresses."""
+    return [
+        formataddr((entry.get("name", ""), entry.get("email", "")))
+        for entry in app.authors or []
+    ]
+
+
+def primary_maintainer(app):
+    """The primary author of an app, formatted as an RFC 822 address."""
+    return next(iter(all_maintainers(app)), "")
 
 
 def debian_multiline_description(description):
@@ -1367,7 +1381,7 @@ class LinuxSystemPackageCommand(
                             f"Package: {app.bundle_name}",
                             f"Version: {app.version}",
                             f"Architecture: {self.deb_abi(app)}",
-                            f"Maintainer: {app.author} <{app.author_email}>",
+                            f"Maintainer: {primary_maintainer(app)}",
                             f"Homepage: {app.url}",
                             f"Description: {app.description}",
                             f" {debian_multiline_description(app.long_description)}",
@@ -1650,8 +1664,8 @@ no extension).
                 f.write(
                     "\n".join(
                         [
-                            f"# Maintainer: {app.author} <{app.author_email}>",
-                            f'export PACKAGER="{app.author} <{app.author_email}>"',
+                            *(f"# Maintainer: {m}" for m in all_maintainers(app)),
+                            f'export PACKAGER="{primary_maintainer(app)}"',
                             f"pkgname={app.app_name}",
                             f"pkgver={app.version}",
                             f"pkgrel={getattr(app, 'revision', 1)}",

@@ -26,7 +26,11 @@ from briefcase.debuggers.base import (
     DebuggerConnectionMode,
 )
 from briefcase.exceptions import BriefcaseCommandError, BriefcaseConfigError
-from briefcase.integrations.android_sdk import ADB, AndroidSDK
+from briefcase.integrations.android_sdk import (
+    ADB,
+    AndroidSDK,
+    min_api_level,
+)
 from briefcase.integrations.subprocess import SubprocessArgT
 from briefcase.integrations.virtual_environment import VirtualEnvironment
 
@@ -85,6 +89,8 @@ class GradleMixin(_MixinBase):
     output_format = "gradle"
     platform = "android"
     platform_target_version = "0.4.7"
+    hidden_app_properties: Collection[str] = {"permission", "feature"}
+    app_template_hash = "sha1:4694bb0af97a0a1384f28ed6ab2bfa41edcc186c"
 
     @property
     def packaging_formats(self):
@@ -182,11 +188,126 @@ class GradleMixin(_MixinBase):
         if not self.is_clone:
             self.console.add_log_file_extra(self.tools.android_sdk.list_packages)
 
+    def permissions_context(
+        self,
+        app: FinalizedAppConfig,
+        x_permissions: dict[str, str],
+    ):
+        """Additional template context for permissions.
+
+        :param app: The config object for the app
+        :param x_permissions: The dictionary of known cross-platform permission
+            definitions.
+        :returns: The template context describing permissions for the app.
+        """
+        # Default permissions for all Android apps
+        permissions = {
+            "android.permission.INTERNET": {},
+            "android.permission.ACCESS_NETWORK_STATE": {},
+        }
+
+        # Default feature usage for all Android apps
+        features = {}
+
+        if x_permissions["bluetooth"]:
+            permissions["android.permission.ACCESS_COARSE_LOCATION"] = {
+                "android:maxSdkVersion": "30"
+            }
+            permissions["android.permission.ACCESS_FINE_LOCATION"] = {
+                "android:maxSdkVersion": "30"
+            }
+            permissions["android.permission.BLUETOOTH"] = {
+                "android:maxSdkVersion": "30"
+            }
+            permissions["android.permission.BLUETOOTH_ADMIN"] = {
+                "android:maxSdkVersion": "30"
+            }
+            permissions["android.permission.BLUETOOTH_CONNECT"] = {}
+            permissions["android.permission.BLUETOOTH_SCAN"] = {
+                "android:usesPermissionFlags": "neverForLocation"
+            }
+
+        if x_permissions["camera"]:
+            permissions["android.permission.CAMERA"] = {}
+            features["android.hardware.camera"] = False
+            features["android.hardware.camera.any"] = False
+            features["android.hardware.camera.front"] = False
+            features["android.hardware.camera.external"] = False
+            features["android.hardware.camera.autofocus"] = False
+
+        if x_permissions["microphone"]:
+            permissions["android.permission.RECORD_AUDIO"] = {}
+
+        if x_permissions["fine_location"]:
+            permissions["android.permission.ACCESS_FINE_LOCATION"] = {}
+            features["android.hardware.location.network"] = False
+            features["android.hardware.location.gps"] = False
+            # We're good with the location. So we can also use BLUETOOTH_SCAN.
+            bt_scan_perm = permissions.get("android.permission.BLUETOOTH_SCAN")
+            if bt_scan_perm:
+                bt_scan_perm.pop("android:usesPermissionFlags", None)
+
+        if x_permissions["coarse_location"]:
+            permissions["android.permission.ACCESS_COARSE_LOCATION"] = {}
+            features["android.hardware.location.network"] = False
+            features["android.hardware.location.gps"] = False
+            # We're good with the location. So we can also use BLUETOOTH_SCAN.
+            bt_scan_perm = permissions.get("android.permission.BLUETOOTH_SCAN")
+            if bt_scan_perm:
+                bt_scan_perm.pop("android:usesPermissionFlags", None)
+
+        if x_permissions["background_location"]:
+            permissions["android.permission.ACCESS_BACKGROUND_LOCATION"] = {}
+            features["android.hardware.location.network"] = False
+            features["android.hardware.location.gps"] = False
+
+        if x_permissions["photo_library"]:
+            permissions["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] = {}
+
+        # Override any permission and entitlement definitions
+        # with the platform-specific definitions
+        permissions.update(app.permission)
+        features.update(getattr(app, "feature", {}))
+
+        return {
+            "permissions": permissions,
+            "features": features,
+        }
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        # Android requires an integer "version code". If a version code
+        # isn't explicitly provided, generate one from the version number.
+        # The build number will also be appended, if provided.
+        try:
+            version_code = app.version_code
+        except AttributeError:
+            v = ([*app.version.release, 0, 0])[:3]  # version triple
+            build = int(getattr(app, "build", "0"))
+            version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
+
+        dependencies = getattr(app, "build_gradle_dependencies", [])
+        min_os_version = min_api_level(app)
+
+        return {
+            "version_code": version_code,
+            "safe_formal_name": safe_formal_name(app.formal_name),
+            "build_gradle_dependencies": {"implementation": dependencies},
+            "ndk": {"abi_filters": self.android_abis(app)},
+            "min_os_version": min_os_version,
+        }
+
 
 class GradleCreateCommand(GradleMixin, CreateCommand):
     description = "Create and populate an Android Gradle project."
-    app_template_hash = "sha1:4694bb0af97a0a1384f28ed6ab2bfa41edcc186c"
-    hidden_app_properties: Collection[str] = {"permission", "feature"}
+
+    def cleanup_app_content(self, app: FinalizedAppConfig):
+        # Chaquopy manages bytecode in its build environment. Removing those files
+        # invalidates Gradle's up-to-date checks and reinstalls app requirements.
+        super().cleanup_app_content(app, remove_pyc=False)
 
     def create_app_environment(
         self,
@@ -298,147 +419,6 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
             f"Python-{self.python_version_tag}-Android-support.b{support_revision}.zip"
         )
 
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Additional template context required by the output format.
-
-        :param app: The config object for the app
-        """
-        # Android requires an integer "version code". If a version code
-        # isn't explicitly provided, generate one from the version number.
-        # The build number will also be appended, if provided.
-        try:
-            version_code = app.version_code
-        except AttributeError:
-            v = ([*app.version.release, 0, 0])[:3]  # version triple
-            build = int(getattr(app, "build", "0"))
-            version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
-
-        # The default runtime libraries included in an app. The default value is the
-        # list that was hard-coded in the Briefcase 0.3.16 Android template, prior to
-        # the introduction of customizable system requirements for Android.
-        try:
-            dependencies = app.build_gradle_dependencies
-        except AttributeError:
-            self.tools.console.warning_banner(
-                "App does not define build_gradle_dependencies",
-                """
-                    The Android configuration for this app does not contain a
-                    `build_gradle_dependencies` definition. Briefcase will use a
-                    default value of:
-
-                        build_gradle_dependencies = [
-                            "androidx.appcompat:appcompat:1.0.2",
-                            "androidx.constraintlayout:constraintlayout:1.1.3",
-                            "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-                        ]
-
-                    You should add this definition to the Android configuration
-                    of your project's pyproject.toml file. See:
-
-                        https://briefcase.readthedocs.io/en/stable/reference/platforms/android/gradle.html#build-gradle-dependencies
-
-                    for more information.
-                """,
-            )
-            dependencies = [
-                "androidx.appcompat:appcompat:1.0.2",
-                "androidx.constraintlayout:constraintlayout:1.1.3",
-                "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-            ]
-
-        return {
-            "version_code": version_code,
-            "safe_formal_name": safe_formal_name(app.formal_name),
-            "build_gradle_dependencies": {"implementation": dependencies},
-            "ndk": {"abi_filters": self.android_abis(app)},
-        }
-
-    def permissions_context(
-        self,
-        app: FinalizedAppConfig,
-        x_permissions: dict[str, str],
-    ):
-        """Additional template context for permissions.
-
-        :param app: The config object for the app
-        :param x_permissions: The dictionary of known cross-platform permission
-            definitions.
-        :returns: The template context describing permissions for the app.
-        """
-        # Default permissions for all Android apps
-        permissions = {
-            "android.permission.INTERNET": {},
-            "android.permission.ACCESS_NETWORK_STATE": {},
-        }
-
-        # Default feature usage for all Android apps
-        features = {}
-
-        if x_permissions["bluetooth"]:
-            permissions["android.permission.ACCESS_COARSE_LOCATION"] = {
-                "android:maxSdkVersion": "30"
-            }
-            permissions["android.permission.ACCESS_FINE_LOCATION"] = {
-                "android:maxSdkVersion": "30"
-            }
-            permissions["android.permission.BLUETOOTH"] = {
-                "android:maxSdkVersion": "30"
-            }
-            permissions["android.permission.BLUETOOTH_ADMIN"] = {
-                "android:maxSdkVersion": "30"
-            }
-            permissions["android.permission.BLUETOOTH_CONNECT"] = {}
-            permissions["android.permission.BLUETOOTH_SCAN"] = {
-                "android:usesPermissionFlags": "neverForLocation"
-            }
-
-        if x_permissions["camera"]:
-            permissions["android.permission.CAMERA"] = {}
-            features["android.hardware.camera"] = False
-            features["android.hardware.camera.any"] = False
-            features["android.hardware.camera.front"] = False
-            features["android.hardware.camera.external"] = False
-            features["android.hardware.camera.autofocus"] = False
-
-        if x_permissions["microphone"]:
-            permissions["android.permission.RECORD_AUDIO"] = {}
-
-        if x_permissions["fine_location"]:
-            permissions["android.permission.ACCESS_FINE_LOCATION"] = {}
-            features["android.hardware.location.network"] = False
-            features["android.hardware.location.gps"] = False
-            # We're good with the location. So we can also use BLUETOOTH_SCAN.
-            bt_scan_perm = permissions.get("android.permission.BLUETOOTH_SCAN")
-            if bt_scan_perm:
-                bt_scan_perm.pop("android:usesPermissionFlags", None)
-
-        if x_permissions["coarse_location"]:
-            permissions["android.permission.ACCESS_COARSE_LOCATION"] = {}
-            features["android.hardware.location.network"] = False
-            features["android.hardware.location.gps"] = False
-            # We're good with the location. So we can also use BLUETOOTH_SCAN.
-            bt_scan_perm = permissions.get("android.permission.BLUETOOTH_SCAN")
-            if bt_scan_perm:
-                bt_scan_perm.pop("android:usesPermissionFlags", None)
-
-        if x_permissions["background_location"]:
-            permissions["android.permission.ACCESS_BACKGROUND_LOCATION"] = {}
-            features["android.hardware.location.network"] = False
-            features["android.hardware.location.gps"] = False
-
-        if x_permissions["photo_library"]:
-            permissions["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] = {}
-
-        # Override any permission and entitlement definitions
-        # with the platform-specific definitions
-        permissions.update(app.permission)
-        features.update(getattr(app, "feature", {}))
-
-        return {
-            "permissions": permissions,
-            "features": features,
-        }
-
 
 class GradleUpdateCommand(GradleCreateCommand, UpdateCommand):
     description = "Update an existing Android Gradle project."
@@ -510,6 +490,15 @@ class GradleBuildCommand(GradleMixin, BuildCommand):
 class GradleRunCommand(GradleMixin, RunCommand):
     description = "Run an Android debug APK on a device (physical or virtual)."
     supports_debugger = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # The device ID, name and AVD of the device the app will run on. These
+        # are selected by `prepare_target()`.
+        self.target_device: str | None = None
+        self.target_name: str | None = None
+        self.target_avd: str | None = None
 
     def verify_tools(self):
         super().verify_tools()
@@ -584,11 +573,42 @@ class GradleRunCommand(GradleMixin, RunCommand):
             host_folder=f"{app_packages_path}",
         )
 
+    def prepare_target(
+        self,
+        app: FinalizedAppConfig,
+        *,
+        device_or_avd: str | None = None,
+        **options,
+    ):
+        """Select the device to run on, creating a new emulator if requested.
+
+        :param app: The config object for the app
+        :param device_or_avd: The device to target. If `None`, the user will
+            be asked to select a device. If `"auto"`, a default "beePhone"
+            device will be selected (and created if necessary).
+        """
+        device, name, avd = self.tools.android_sdk.select_target_device(device_or_avd)
+
+        # If there's no device ID, that means the emulator isn't running.
+        # If there's no AVD either, it means the user has chosen to create
+        # an entirely new emulator.
+        if device is None:
+            if avd is None:
+                avd = self.tools.android_sdk.create_emulator(app)
+            else:
+                # Ensure the system image for the requested emulator is available.
+                # This step is only needed if the AVD already existed; you have to
+                # have an image available to create an AVD.
+                self.tools.android_sdk.verify_avd(avd)
+
+        self.target_device = device
+        self.target_name = name
+        self.target_avd = avd
+
     def run_app(
         self,
         app: FinalizedAppConfig,
         passthrough: list[str],
-        device_or_avd: str | None = None,
         extra_emulator_args=None,
         shutdown_on_exit=False,
         revoke_permissions: list[str] | None = None,
@@ -600,9 +620,6 @@ class GradleRunCommand(GradleMixin, RunCommand):
 
         :param app: The config object for the app
         :param passthrough: The list of arguments to pass to the app
-        :param device_or_avd: The device to target. If `None`, the user will
-            be asked to re-run the command selecting a specific device. If `"auto"`,
-            a default "beePhone" device will be selected (and created if necessary).
         :param extra_emulator_args: Any additional arguments to pass to the emulator.
         :param shutdown_on_exit: Should the emulator be shut down on exit?
         :param revoke_permissions: A list of permissions to revoke before launching
@@ -610,21 +627,12 @@ class GradleRunCommand(GradleMixin, RunCommand):
         :param forward_ports: A list of ports to forward for the app.
         :param reverse_ports: A list of ports to reversed for the app.
         """
-        device, name, avd = self.tools.android_sdk.select_target_device(device_or_avd)
+        device = self.target_device
+        name = self.target_name
+        avd = self.target_avd
 
-        # If there's no device ID, that means the emulator isn't running.
-        # If there's no AVD either, it means the user has chosen to create
-        # an entirely new emulator. Create the emulator (if necessary),
-        # then start it.
+        # If there's no device ID, the selected emulator isn't running; start it.
         if device is None:
-            if avd is None:
-                avd = self.tools.android_sdk.create_emulator()
-            else:
-                # Ensure the system image for the requested emulator is available.
-                # This step is only needed if the AVD already existed; you have to
-                # have an image available to create an AVD.
-                self.tools.android_sdk.verify_avd(avd)
-
             if extra_emulator_args:
                 extra = f" (with {' '.join(extra_emulator_args)})"
             else:
