@@ -185,3 +185,96 @@ def test_override_is_used(convert_command):
         convert_command.input_license("LicenseRef-Proprietary")
         == "LicenseRef-Proprietary"
     )
+
+
+@pytest.mark.parametrize(
+    ("license_text", "license_id"),
+    [
+        ("BSD-3-Clause", "BSD-3-Clause"),
+        ("MIT", "MIT"),
+        ("Apache-2.0", "Apache-2.0"),
+        ("GPL-2.0", "GPL-2.0"),
+        ("GPL-2.0+", "GPL-2.0+"),
+        ("GPL-3.0", "GPL-3.0"),
+        ("GPL-3.0+", "GPL-3.0+"),
+        ("LicenseRef-Proprietary", "LicenseRef-Proprietary"),
+        ("MIT license", "MIT"),
+        ("BSD license", "BSD-3-Clause"),
+        ("Some text", "LicenseRef-Other"),
+        ("some text", "LicenseRef-Other"),
+    ],
+)
+def test_get_license_from_pyproject_string(
+    convert_command,
+    license_text,
+    license_id,
+    monkeypatch,
+):
+    """A bare string `license` (pre-PEP 621 or PEP 639 SPDX) provides a hint."""
+    mock_selection_question = MagicMock()
+    monkeypatch.setattr(
+        convert_command.console, "selection_question", mock_selection_question
+    )
+    (convert_command.base_path / "pyproject.toml").write_text(
+        f'[project]\nlicense = "{license_text}"', encoding="utf-8"
+    )
+
+    convert_command.input_license(None)
+
+    mock_selection_question.assert_called_once_with(
+        intro=PartialMatchString("Based on the pyproject.toml"),
+        description="Project License",
+        options=LICENSE_OPTIONS,
+        default=license_id,
+        override_value=None,
+    )
+
+
+def test_get_license_from_pep639_license_files(convert_command, monkeypatch):
+    """Bare PEP 639 `license-files` provides a hint from the referenced file."""
+    mock_selection_question = MagicMock()
+    monkeypatch.setattr(
+        convert_command.console, "selection_question", mock_selection_question
+    )
+    (convert_command.base_path / "LICENSE.file1").write_text(
+        "Permission is hereby granted, free of charge", encoding="utf-8"
+    )
+    (convert_command.base_path / "pyproject.toml").write_text(
+        '[project]\nlicense-files = ["LICENSE.file1", "LICENSE.file2"]',
+        encoding="utf-8",
+    )
+
+    convert_command.input_license(None)
+
+    mock_selection_question.assert_called_once_with(
+        intro=PartialMatchString("Based on the license file"),
+        description="Project License",
+        options=LICENSE_OPTIONS,
+        default="MIT",
+        override_value=None,
+    )
+
+
+def test_get_license_from_full_pep639(convert_command, monkeypatch):
+    """Full PEP 639 `license` and `license-files` uses the SPDX license hint."""
+    mock_selection_question = MagicMock()
+    monkeypatch.setattr(
+        convert_command.console, "selection_question", mock_selection_question
+    )
+    (convert_command.base_path / "LICENSE.file1").write_text(
+        "Permission is hereby granted, free of charge", encoding="utf-8"
+    )
+    (convert_command.base_path / "pyproject.toml").write_text(
+        '[project]\nlicense = "BSD-3-Clause"\nlicense-files = ["LICENSE.file1"]',
+        encoding="utf-8",
+    )
+
+    convert_command.input_license(None)
+
+    mock_selection_question.assert_called_once_with(
+        intro=PartialMatchString("Based on the pyproject.toml"),
+        description="Project License",
+        options=LICENSE_OPTIONS,
+        default="BSD-3-Clause",
+        override_value=None,
+    )

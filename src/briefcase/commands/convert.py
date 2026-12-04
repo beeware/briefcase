@@ -468,18 +468,37 @@ class ConvertCommand(NewCommand):
         """
         intro = "What license do you want to use for this project's code? "
         default = None
+        pep621_license = self.pep621_data.get("license")
+        pep639_license_files = self.pep621_data.get("license-files", [])
 
         # If there is license information in the pyproject.toml file, use that,
         # otherwise check the license file
-        if "text" in self.pep621_data.get("license", {}):
+        if isinstance(pep621_license, str):
+            if pep621_license in LICENSE_OPTIONS:
+                default = pep621_license
+            else:
+                default = get_license_from_text(
+                    pep621_license, default="LicenseRef-Other"
+                )
+            default_source = "the pyproject.toml"
+        elif isinstance(pep621_license, dict) and "text" in pep621_license:
             default = get_license_from_text(
-                self.pep621_data["license"]["text"], default="LicenseRef-Other"
+                pep621_license["text"], default="LicenseRef-Other"
             )
             default_source = "the PEP621 formatted pyproject.toml"
-        elif "file" in self.pep621_data.get("license", {}):
-            license_text = (
-                self.base_path / self.pep621_data["license"]["file"]
-            ).read_text(encoding="utf-8")
+        elif isinstance(pep621_license, dict) and "file" in pep621_license:
+            license_text = (self.base_path / pep621_license["file"]).read_text(
+                encoding="utf-8"
+            )
+            default = get_license_from_text(license_text, default="LicenseRef-Other")
+            default_source = "the license file"
+        elif license_files := [
+            path
+            for pattern in pep639_license_files
+            for path in sorted(self.base_path.glob(pattern))
+            if path.is_file()
+        ]:
+            license_text = license_files[0].read_text(encoding="utf-8")
             default = get_license_from_text(license_text, default="LicenseRef-Other")
             default_source = "the license file"
         elif (self.base_path / "LICENSE").exists():
@@ -610,9 +629,14 @@ class ConvertCommand(NewCommand):
         self.merge_or_copy_pyproject(project_dir / "pyproject.toml")
 
         # Copy license file if not already there
-        license_file = self.pep621_data.get("license", {}).get("file")
+        pep621_license = self.pep621_data.get("license")
+        has_license_file = (
+            (isinstance(pep621_license, dict) and "file" in pep621_license)
+            or "license-files" in self.pep621_data
+            or (self.base_path / "LICENSE").exists()
+        )
 
-        if license_file is None and not (self.base_path / "LICENSE").exists():
+        if not has_license_file:
             self.console.warning(
                 f"\nLicense file not found in '{self.base_path}'. "
                 "Briefcase will create a template 'LICENSE' file."
