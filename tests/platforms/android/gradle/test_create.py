@@ -132,7 +132,7 @@ def test_install_android_requirements(create_command, first_app_generated, tmp_p
     packages_path = tmp_path / "base_path/build/first-app/android/gradle/app_packages"
     for command, abi in zip(installs, ["arm64-v8a", "x86_64"], strict=True):
         assert f"--target={packages_path / abi}" in command
-        assert command[command.index("--python") + 1] == (
+        assert command[command.index("install") - 1] == (
             tmp_path / f"base_path/.briefcase/first-app/venv-android-{abi}/bin/python"
         )
         assert command[-3:] == ["--timeout", "42", "example==1.2.3"]

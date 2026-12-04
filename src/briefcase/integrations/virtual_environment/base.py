@@ -196,7 +196,12 @@ class VirtualEnvironment(ABC):
             # Use the app context, but *without* the venv execution wrapper.
             # We want to use the *Briefcase* environment to run pip so that
             # we don't have to install pip into the venv. Use `--python` to
-            # target pip at the venv.
+            # target pip at the venv. Pip can't run in an Android venv, so a wrapper
+            # is used to apply the venv's environment markers.
+            if self.platform == "android":
+                pip = ["briefcase.integrations.virtual_environment.android_pip"]
+            else:
+                pip = ["pip", "--python"]
             self.tools[self.app].app_context.run(
                 [
                     sys.executable,
@@ -204,8 +209,7 @@ class VirtualEnvironment(ABC):
                     "-X",
                     "utf8",
                     "-m",
-                    "pip",
-                    "--python",
+                    *pip,
                     self.executable,
                     "install",
                     "--disable-pip-version-check",

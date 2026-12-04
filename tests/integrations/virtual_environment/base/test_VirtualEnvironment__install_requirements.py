@@ -247,7 +247,12 @@ def test_install_requirements_with_install_path(
     assert (tmp_path / "location").is_dir()
 
     # pip was run using the *Briefcase* environment,
-    # targeted at the *venv*'s Python install.
+    # targeted at the *venv*'s Python install. On Android, pip can't be run by the
+    # venv's Python, so a wrapper is used.
+    if platform == "android":
+        pip = ["briefcase.integrations.virtual_environment.android_pip"]
+    else:
+        pip = ["pip", "--python"]
     mock_tools.subprocess.run.assert_called_once_with(
         [
             sys.executable,
@@ -255,8 +260,7 @@ def test_install_requirements_with_install_path(
             "-X",
             "utf8",
             "-m",
-            "pip",
-            "--python",
+            *pip,
             mock_venv.executable,
             "install",
             "--disable-pip-version-check",

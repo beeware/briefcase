@@ -257,6 +257,22 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
                     ),
                 )
 
+            # Local source requirements are built on the host, so anything they
+            # compile won't work on Android.
+            for wheel_path in (app_packages_path / abi).glob("*.dist-info/WHEEL"):
+                tags = re.findall(
+                    r"^Tag: .*-(.+)$",
+                    wheel_path.read_text(encoding="utf-8"),
+                    flags=re.MULTILINE,
+                )
+                if not all(tag == "any" or tag.startswith("android_") for tag in tags):
+                    raise BriefcaseCommandError(
+                        f"{wheel_path.parent.stem} was compiled for {', '.join(tags)}, "
+                        "which is not compatible with Android.\n\n"
+                        "Packages that contain compiled code must be provided as "
+                        "Android wheels."
+                    )
+
         # Chaquopy overlays common files and files for the device's ABI at runtime.
         # Share only files whose contents match across every requested ABI.
         first_path = app_packages_path / abis[0]
