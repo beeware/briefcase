@@ -136,7 +136,7 @@ class macOSMixin(_MixinBase):
         # decimal point; 27 -> "27.0"; "15.1.2" -> "15.1"
         app.min_os_version = ".".join([*str(app.min_os_version).split("."), "0"][:2])
 
-        return super().finalize_app_config(app)
+        return super().finalize_app_config(app, **kwargs)
 
     def verify_app(self, app: FinalizedAppConfig):
         super().verify_app(app)

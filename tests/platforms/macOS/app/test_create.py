@@ -48,9 +48,14 @@ def test_finalize_default_min_os_version(create_command, first_app_config):
     """If the app doesn't specify a min OS version, finalizing applies the default."""
     assert getattr(first_app_config, "min_os_version", None) is None
 
-    finalized_app_config = create_command.finalize_app_config(first_app_config)
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
 
     assert finalized_app_config.min_os_version == "11.0"
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
@@ -71,9 +76,14 @@ def test_finalize_explicit_min_os_version(
     """If the app explicitly specifies a min OS version, that version takes priority."""
     first_app_config.min_os_version = value
 
-    finalized_app_config = create_command.finalize_app_config(first_app_config)
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
 
     assert finalized_app_config.min_os_version == finalized
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
