@@ -166,7 +166,7 @@ class GradleMixin(_MixinBase):
         # Ensure that the `min_os_version` is an int so it can be compared numerically
         app.min_os_version = int(app.min_os_version)
 
-        return super().finalize_app_config(app)
+        return super().finalize_app_config(app, **kwargs)
 
     def verify_tools(self):
         """Verify that the Android APK tools in `briefcase` will operate on this system,
