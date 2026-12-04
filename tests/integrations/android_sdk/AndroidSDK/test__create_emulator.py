@@ -284,7 +284,7 @@ def test_default_name(
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)
@@ -323,7 +323,7 @@ def test_default_name_with_collisions(mock_tools, android_sdk, tmp_path):
 
     # Create a mock app
     app = MagicMock()
-    del app.min_os_version  # ensure getattr fallback is used
+    app.min_os_version = 24
 
     # Create the emulator
     avd = android_sdk.create_emulator(app)

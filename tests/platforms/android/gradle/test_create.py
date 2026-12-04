@@ -51,6 +51,37 @@ def test_unsupported_template_version(create_command, first_app_config):
     create_command.verify_app.assert_called_once_with(first_app_config)
 
 
+def test_finalize_default_min_os_version(create_command, first_app_config):
+    """If the app doesn't specify a min OS version, finalizing applies the default."""
+    assert getattr(first_app_config, "min_os_version", None) is None
+
+    finalized_app_config = create_command.finalize_app_config(first_app_config)
+
+    assert finalized_app_config.min_os_version == 24
+
+
+@pytest.mark.parametrize(
+    ("value", "finalized"),
+    [
+        pytest.param("32", 32, id="str"),
+        pytest.param(32, 32, id="int"),
+        pytest.param(None, 24, id="int"),
+    ],
+)
+def test_finalize_explicit_min_os_version(
+    create_command,
+    first_app_config,
+    value,
+    finalized,
+):
+    """If the app explicitly specifies a min OS version, that version takes priority."""
+    first_app_config.min_os_version = value
+
+    finalized_app_config = create_command.finalize_app_config(first_app_config)
+
+    assert finalized_app_config.min_os_version == finalized
+
+
 def test_support_package_filename(create_command):
     """The Android support package filename has been customized."""
     assert (
