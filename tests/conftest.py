@@ -9,6 +9,8 @@ from unittest.mock import ANY, MagicMock
 
 import pytest
 
+import briefcase.commands.config
+import briefcase.config
 from briefcase.config import DraftAppConfig
 from briefcase.integrations.base import ToolCache
 from briefcase.integrations.file import File
@@ -59,6 +61,22 @@ def dummy_console():
 def no_print(monkeypatch):
     """Replace builtin ``print()`` for ALL tests."""
     monkeypatch.setattr("builtins.print", monkeypatched_print)
+
+
+@pytest.fixture(autouse=True)
+def mock_global_user_config_path(monkeypatch, tmp_path):
+    """Mock the global user config path for all tests.
+
+    Ensure no test reads or writes the real global user config.
+    """
+    path = tmp_path / "global_user_config" / "config.toml"
+    monkeypatch.setattr(briefcase.config, "global_user_config_path", lambda: path)
+    monkeypatch.setattr(
+        briefcase.commands.config,
+        "global_user_config_path",
+        lambda: path,
+    )
+    return path
 
 
 @pytest.fixture

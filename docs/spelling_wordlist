@@ -45,6 +45,7 @@ cmd
 CMD
 codebase
 Conda
+config
 cookiecutter
 Cookiecutter
 CPython
