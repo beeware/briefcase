@@ -361,6 +361,47 @@ class CreateCommand(BaseCommand):
         else:
             support_file_path = self._download_support_package(app)
             self._unpack_support_package(support_file_path, support_path)
+            self._verify_support_package(app)
+
+    def _verify_support_package(self, app: FinalizedAppConfig):
+        """Verify that the support package matches the running Python version.
+
+        :param app: The config object for the app
+        """
+        support_lib_path = self.support_lib_path(app)
+        if support_lib_path is None:
+            return
+
+        if not support_lib_path.is_dir():
+            self.console.warning(
+                "Unable to verify the Python version of the support package."
+            )
+            return
+
+        version_tag = self.python_version_tag
+        if (support_lib_path / f"python{version_tag}").is_dir() or (
+            support_lib_path / f"python{version_tag.replace('.', '')}.zip"
+        ).is_file():
+            return
+
+        found = sorted(
+            path.name.removeprefix("python")
+            for path in support_lib_path.glob("python3.*")
+        )
+        if found:
+            contents = f"contains Python {', '.join(found)}"
+        else:
+            contents = "doesn't contain a recognizable version of Python"
+
+        raise BriefcaseCommandError(
+            f"The support package for {app.app_name} {contents}, but Briefcase "
+            f"is running on Python {version_tag}.\n"
+            "\n"
+            "The support package must be built for the same version of Python "
+            "that is being used to run Briefcase. If you have specified a custom "
+            "support package, check that it was built for "
+            f"Python {version_tag}."
+        )
 
     def _download_support_package(self, app: FinalizedAppConfig):
         try:

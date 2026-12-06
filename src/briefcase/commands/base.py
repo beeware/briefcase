@@ -652,6 +652,19 @@ Move the project to a path that does not container this character.
         """
         return self.bundle_path(app) / self.path_index(app, "support_path")
 
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path | None:
+        """Obtain the path in the support package that contains the Python library.
+
+        This is used to verify that the support package was built for the version of
+        Python that is running Briefcase.
+
+        :param app: The config object for the app
+        :return: The folder that should contain a ``pythonX.Y`` folder or a
+            ``pythonXY.zip`` file; or ``None`` if the support package can't be
+            verified.
+        """
+        return None
+
     def support_revision(self, app: FinalizedAppConfig) -> str:
         """Obtain the support package revision that the template requires.
 

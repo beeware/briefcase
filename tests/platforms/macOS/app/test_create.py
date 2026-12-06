@@ -1475,3 +1475,13 @@ support_path="First App.app/Contents/Resources/python"
     # Old content no longer exists.
     assert not (resource_path / "lib/old.so").exists()
     assert not (resource_path / "other/content.txt").exists()
+
+
+def test_support_lib_path(create_command, first_app, tmp_path):
+    """The macOS support library path is inside the Python framework."""
+    assert create_command.support_lib_path(first_app) == (
+        tmp_path
+        / "base_path/build/first-app/macos/app/support"
+        / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+        / "Versions/Current/lib"
+    )

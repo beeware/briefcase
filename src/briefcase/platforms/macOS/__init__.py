@@ -285,6 +285,17 @@ that is not synchronized with iCloud, and re-run `briefcase {self.command}`.""")
 
 
 class macOSCreateMixin(AppPackagesMergeMixin):
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        :param app: The config object for the app
+        """
+        return (
+            self.support_path(app)
+            / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+            / "Versions/Current/lib"
+        )
+
     def generate_app_template(self, app: FinalizedAppConfig):
         """Create an application bundle.
 
