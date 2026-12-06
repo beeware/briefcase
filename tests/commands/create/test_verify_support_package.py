@@ -1,5 +1,7 @@
 from unittest import mock
+
 import pytest
+
 from briefcase.exceptions import BriefcaseCommandError
 
 
@@ -13,7 +15,7 @@ def support_lib_path(create_command, tmp_path):
 
 def test_no_support_lib_path(create_command, myapp):
     """If the backend doesn't define a support library path, no check is performed."""
-   # Does nothing
+    # Does nothing
     create_command._verify_support_package(myapp)
 
 
