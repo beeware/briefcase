@@ -1612,6 +1612,10 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         app_context.pop("template_branch")
         app_context.pop("template_hash")
 
+        # Remove the PEP621 keys that are defined as lists so they can be
+        # nested into the `pep621` key.
+        authors = app_context.pop("authors")
+
         # Augment with some extra fields.
         app_context.update(
             {
@@ -1634,6 +1638,10 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                 # Properties that are a function of the execution
                 "year": date.today().strftime("%Y"),
                 "month": date.today().strftime("%B"),
+                # Include PEP621 values that involve lists.
+                "pep621": {
+                    "authors": authors,
+                },
             }
         )
 
