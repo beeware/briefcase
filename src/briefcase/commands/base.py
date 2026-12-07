@@ -1614,7 +1614,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
 
         # Remove the PEP621 keys that are defined as lists so they can be
         # nested into the `pep621` key.
-        authors = app_context.pop("authors", [])
+        authors = app_context.pop("authors")
 
         # Augment with some extra fields.
         app_context.update(

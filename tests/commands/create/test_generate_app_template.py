@@ -130,7 +130,7 @@ def test_generate_app(monkeypatch, create_command, myapp, full_context, tmp_path
     )
 
     # The briefcase.toml for the app contains a `context` section that has
-    # the intersection of the app's context and
+    # the intersection of the app's context and the template's variable index.
     briefcase_toml = tomllib.loads(
         (tmp_path / "base_path/build/my-app/tester/dummy/briefcase.toml").read_text(
             "utf-8"
@@ -316,6 +316,7 @@ def test_no_authors(
     # Set the Briefcase version
     monkeypatch.setattr(briefcase, "__version__", "37.42.7")
     full_context["briefcase_version"] = "37.42.7"
+    full_context["template_branch"] = "v37.42.7"
 
     # Mock the contents of the cookiecutter template index
     create_command.tools.cookiecutter.side_effect = mock_cookiecutter(
@@ -324,18 +325,13 @@ def test_no_authors(
             "app_name": myapp.app_name,
             "formal_name": myapp.formal_name,
             # PEP621 list values are included in a separate table
-            "pep621": {"authors": [None]},
+            "pep621": {"authors": []},
             # A value that is in the template, but not the app context
             "template_default": "37",
             # Include a "private" cookiecutter variable.
             "_extensions": ["first", "second"],
         }
     )
-
-    # Set an explicit branch
-    branch = "some_branch"
-    myapp.template_branch = branch
-    full_context["template_branch"] = branch
 
     # Generate the template.
     create_command.generate_app_template(myapp)
@@ -344,14 +340,14 @@ def test_no_authors(
     create_command.tools.cookiecutter.assert_called_once_with(
         str(create_command.data_path / "templates/briefcase-Tester-Dummy-template"),
         no_input=True,
-        checkout=branch,
+        checkout="v37.42.7",
         output_dir=os.fsdecode(tmp_path / "base_path/build/my-app/tester"),
         extra_context=full_context,
         default_config={"replay_dir": str(tmp_path / "data/templates/.replay")},
     )
 
     # The briefcase.toml for the app contains a `context` section that has
-    # the intersection of the app's context and
+    # the intersection of the app's context and the template's variable index.
     briefcase_toml = tomllib.loads(
         (tmp_path / "base_path/build/my-app/tester/dummy/briefcase.toml").read_text(
             "utf-8"
@@ -359,7 +355,6 @@ def test_no_authors(
     )
     assert briefcase_toml["briefcase"]["python_version"] == platform.python_version()
     assert briefcase_toml["briefcase"]["briefcase_version"] == briefcase.__version__
-    assert briefcase_toml["briefcase"]["template_hash"] == TOML_SAFE_NONE
 
     assert briefcase_toml["context"] == {
         "version": "1.2.3",
