@@ -457,6 +457,10 @@ Permission to track GPS location while in the background.
 
 Permission to access the user's photo library.
 
+#### `permission.notifications`
+
+Permission to display notifications.
+
 If a cross-platform permission is used, it will be mapped to platform-specific values in whatever files are used to define permissions on that platform.
 
 Permissions can also be configured by adding platform-specific configuration items. See the documentation for the platform backends to see the available options.
