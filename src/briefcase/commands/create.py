@@ -385,8 +385,15 @@ class CreateCommand(BaseCommand):
             return
 
         found = sorted(
-            path.name.removeprefix("python")
-            for path in support_lib_path.glob("python3.*")
+            {
+                path.name.removeprefix("python")
+                for path in support_lib_path.glob("python3.*")
+                if path.is_dir()
+            }
+            | {
+                f"3.{path.stem.removeprefix('python3')}"
+                for path in support_lib_path.glob("python3*.zip")
+            }
         )
         if found:
             contents = f"contains Python {', '.join(found)}"

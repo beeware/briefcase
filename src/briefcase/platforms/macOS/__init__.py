@@ -288,6 +288,11 @@ class macOSCreateMixin(AppPackagesMergeMixin):
     def support_lib_path(self, app: FinalizedAppConfig) -> Path:
         """The folder in the support package that contains the Python library.
 
+        This path is only valid for framework builds. Non-framework builds (i.e.,
+        apps that use ``env_manager = "conda"``) don't use a support package
+        downloaded by Briefcase, so the support package isn't verified for those
+        apps.
+
         :param app: The config object for the app
         """
         return (

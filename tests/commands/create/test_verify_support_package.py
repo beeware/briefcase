@@ -68,3 +68,22 @@ def test_no_recognizable_version(create_command, myapp, support_lib_path):
         ),
     ):
         create_command._verify_support_package(myapp)
+
+
+def test_mismatched_version_zip(create_command, myapp, support_lib_path):
+    """A support package with a pythonXY.zip for a different version raises an
+    error."""
+    support_lib_path.mkdir(parents=True)
+    (support_lib_path / "python313.zip").touch()
+    # The Windows embeddable package also contains a python3.dll file; that file
+    # shouldn't be reported as a Python version.
+    (support_lib_path / "python3.dll").touch()
+
+    with pytest.raises(
+        BriefcaseCommandError,
+        match=(
+            r"The support package for my-app contains Python 3\.13, "
+            r"but Briefcase is running on Python 3\.X\."
+        ),
+    ):
+        create_command._verify_support_package(myapp)
