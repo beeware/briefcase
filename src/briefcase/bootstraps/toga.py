@@ -48,7 +48,7 @@ test_requires = [
     def pyproject_table_macOS(self):
         return """\
 requires = [
-    "toga-cocoa~=0.5.0",
+    "toga-cocoa~=0.6.0",
     "std-nslog~=2.0.0; python_version < '3.14'",
 ]
 """
@@ -56,7 +56,7 @@ requires = [
     def pyproject_table_linux(self):
         return """\
 requires = [
-    "toga-gtk~=0.5.0",
+    "toga-gtk~=0.6.0",
 ]
 """
 
@@ -183,21 +183,21 @@ flatpak_sdk = "org.gnome.Sdk"
     def pyproject_table_windows(self):
         return """\
 requires = [
-    "toga-winforms~=0.5.0",
+    "toga-winforms~=0.6.0",
 ]
 """
 
     def pyproject_table_iOS(self):
         return """\
 requires = [
-    "toga-iOS~=0.5.0",
+    "toga-iOS~=0.6.0",
 ]
 """
 
     def pyproject_table_android(self):
         return '''\
 requires = [
-    "toga-android~=0.5.0",
+    "toga-android~=0.6.0",
 ]
 
 base_theme = "Theme.Material3.DayNight"
@@ -221,6 +221,6 @@ build_gradle_dependencies = [
     def pyproject_table_web(self):
         return """\
 requires = [
-    "toga-web~=0.5.0",
+    "toga-web~=0.6.0",
 ]
 """
