@@ -115,6 +115,22 @@ The development signing identity to use when running on a physical device. Can b
 
 The following options can be added to the `tool.briefcase.app.<appname>.iOS.app` section of your `pyproject.toml` file.
 
+### `entitlement`
+
+A property whose sub-attributes define keys that will be added to the app's entitlements file. Each entry will be converted into a key in the entitlements file. For example, specifying:
+
+```python
+entitlement."aps-environment" = "development"
+```
+
+will result in an entitlements file declaration of:
+
+```text
+<key>aps-environment</key><string>development</string>
+```
+
+Any Boolean, string, list, or dictionary value can be used as an entitlement value.
+
 ### `info`
 
 A property whose sub-attributes define keys that will be added to the app's `Info.plist` file. Each entry will be converted into a key in the entitlements file. For example, specifying:
