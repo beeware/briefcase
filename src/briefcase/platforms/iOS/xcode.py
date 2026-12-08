@@ -649,6 +649,13 @@ or
 class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
     description = "Create and populate a iOS Xcode project."
 
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        :param app: The config object for the app
+        """
+        return self.support_path(app) / "Python.xcframework/lib"
+
     def support_package_url(self, support_revision: str) -> str:
         """The URL of the support package to use for apps of this type."""
         # Official CPython iOS support packages are available from 3.15.0b1

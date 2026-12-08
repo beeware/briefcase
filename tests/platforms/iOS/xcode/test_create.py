@@ -637,3 +637,12 @@ def test_permissions_context(create_command, first_app, permissions, info, conte
     x_permissions = create_command._x_permissions(first_app)
     # Check that the final platform permissions are rendered as expected.
     assert context == create_command.permissions_context(first_app, x_permissions)
+
+
+def test_support_lib_path(create_command, first_app, tmp_path):
+    """The iOS support library path is the shared lib folder of the XCframework."""
+    create_command.support_path = mock.MagicMock(return_value=tmp_path / "support")
+
+    assert create_command.support_lib_path(first_app) == (
+        tmp_path / "support/Python.xcframework/lib"
+    )
