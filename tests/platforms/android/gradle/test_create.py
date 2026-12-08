@@ -414,6 +414,21 @@ def test_android_abis(
                 "features": {},
             },
         ),
+        # Notifications permissions
+        (
+            {
+                "notifications": "I need to remind you",
+            },
+            {},
+            {
+                "permissions": {
+                    "android.permission.ACCESS_NETWORK_STATE": {},
+                    "android.permission.INTERNET": {},
+                    "android.permission.POST_NOTIFICATIONS": {},
+                },
+                "features": {},
+            },
+        ),
         # Bluetooth permissions
         (
             {

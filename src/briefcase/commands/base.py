@@ -1583,6 +1583,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                 "fine_location",
                 "background_location",
                 "photo_library",
+                "notifications",
             ]
         }
 

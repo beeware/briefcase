@@ -252,6 +252,9 @@ class GradleMixin(_MixinBase):
         if x_permissions["photo_library"]:
             permissions["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] = {}
 
+        if x_permissions["notifications"]:
+            permissions["android.permission.POST_NOTIFICATIONS"] = {}
+
         # Override any permission and entitlement definitions
         # with the platform-specific definitions
         permissions.update(app.permission)
