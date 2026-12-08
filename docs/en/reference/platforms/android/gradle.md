@@ -275,6 +275,10 @@ will result in an `AndroidManifest.xml` declaration of:
 
 The use of some cross-platform permissions will imply the addition of features; see [the discussion on Android permissions][android-permissions] for more details.
 
+### `google_services_json`
+
+The path, relative to your project, of the `google-services.json` file for your app's Firebase project. If this is defined, the file is copied into the Android project, and the app is built with Firebase Cloud Messaging, so it can receive push messages. Download the file from your project's settings in the Firebase console; the Android package name registered in Firebase must match your app's (for example, `com.example.helloworld`). If you change the file, run `briefcase update android --update-resources` to copy it into the project again.
+
 ### `min_os_version`
 
 The minimum API level that the app will support (i.e., the `minSdkVersion` for the app). This is *not* the Android version; it is the underlying API level. For example, Android 9 uses an API level of 28; if you wanted to specify Android 9 as your minimum supported version, you would define `min_os_version = "28"`.
