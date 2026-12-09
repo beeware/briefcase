@@ -119,7 +119,7 @@ class iOSSigningIdentity:
 class iOSXcodePassiveMixin(iOSMixin):
     output_format = "Xcode"
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
-    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
+    app_template_hash = "sha1:26262f6b3a2e14528b5cbc3a1289830aaf17e4c5"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

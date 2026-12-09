@@ -84,7 +84,7 @@ class GradleMixin(_MixinBase):
     platform = "android"
     platform_target_version = "0.3.27"
     hidden_app_properties: Collection[str] = {"permission", "feature"}
-    app_template_hash = "sha1:0a2b6eb5562b6d435c6ae60351fd5339895c844c"
+    app_template_hash = "sha1:27f6c4edd7cab3390ebc87fd9c2b352a0aa7a631"
     min_android_sdk_level = 24
 
     @property
