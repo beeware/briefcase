@@ -3,7 +3,7 @@ matrix:
   dictionary:
     wordlists:
     - docs/spelling_wordlist
-    output: _build/dictionary/python.dic
+    output: build/dictionary/python.dic
   sources:
   - 'docs/en/**/*.md'
   pipeline:

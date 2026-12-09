@@ -31,12 +31,14 @@ Briefcase
 Briefcase's
 Bugfix
 Bugfixes
+bytecode
 CachyOS
 ce
 CentOS
 CFBundleExecutable
 CFBundleTypeRole
 Chaquopy
+Chaquopy's
 checkmarks
 CI
 cibuildwheel
@@ -139,6 +141,7 @@ natively
 NDK
 NET's
 NFS
+Nobara
 NSIS
 NumPy
 OpenJDK
@@ -187,6 +190,7 @@ PythonAnywhere
 RCEdit
 README
 RedHat
+reinstalls
 REPL
 ReST
 reStructuredText
@@ -213,6 +217,7 @@ Setuptools
 SHA
 SKU
 socat
+Sonoma
 SPDX
 squircle
 SSL
@@ -271,6 +276,7 @@ WearOS
 WebKit
 WiX
 WPF
+WSL
 Wunjo
 Xauth
 Xcode
