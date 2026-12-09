@@ -239,6 +239,16 @@ Install a 64bit version of Python and run Briefcase again.
 
 
 class WindowsCreateCommand(CreateCommand):
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        The Windows embeddable package is unpacked directly into the support path,
+        and contains the standard library as a ``pythonXY.zip`` file.
+
+        :param app: The config object for the app
+        """
+        return self.support_path(app)
+
     def stub_binary_filename(
         self,
         support_revision: str,

@@ -119,7 +119,7 @@ class iOSSigningIdentity:
 class iOSXcodePassiveMixin(iOSMixin):
     output_format = "Xcode"
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
-    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
+    app_template_hash = "sha1:26262f6b3a2e14528b5cbc3a1289830aaf17e4c5"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -649,6 +649,13 @@ or
 class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
     description = "Create and populate a iOS Xcode project."
 
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        :param app: The config object for the app
+        """
+        return self.support_path(app) / "Python.xcframework/lib"
+
     def support_package_url(self, support_revision: str) -> str:
         """The URL of the support package to use for apps of this type."""
         # Official CPython iOS support packages are available from 3.15.0b1
@@ -1101,7 +1108,7 @@ class iOSXcodeRunCommand(iOSXcodeMixin, RunCommand):
                     "xcrun",
                     "simctl",
                     "launch",
-                    "--console",
+                    "--console-pty",
                     self.target_device.udid,
                     app.bundle_identifier,
                     *passthrough,

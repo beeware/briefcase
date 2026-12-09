@@ -66,6 +66,18 @@ def parse_freedesktop_os_release(content):
 class LinuxMixin(_MixinBase):
     platform = "linux"
 
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        Linux builds that use a support package (AppImage, Flatpak) unpack a
+        Standalone Python build, which puts the standard library in
+        ``python/lib/pythonX.Y``. System packages don't use a support package, so
+        this method won't be invoked for them.
+
+        :param app: The config object for the app
+        """
+        return self.support_path(app) / "python/lib"
+
     def support_package_url(self, support_revision):
         """The URL of the support package to use for apps of this type.
 

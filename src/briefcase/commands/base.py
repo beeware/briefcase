@@ -652,6 +652,19 @@ Move the project to a path that does not container this character.
         """
         return self.bundle_path(app) / self.path_index(app, "support_path")
 
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path | None:
+        """Obtain the path in the support package that contains the Python library.
+
+        This is used to verify that the support package was built for the version of
+        Python that is running Briefcase.
+
+        :param app: The config object for the app
+        :return: The folder that should contain a ``pythonX.Y`` folder or a
+            ``pythonXY.zip`` file; or ``None`` if the support package can't be
+            verified.
+        """
+        return None
+
     def support_revision(self, app: FinalizedAppConfig) -> str:
         """Obtain the support package revision that the template requires.
 
@@ -1570,6 +1583,7 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                 "fine_location",
                 "background_location",
                 "photo_library",
+                "notifications",
             ]
         }
 
@@ -1612,6 +1626,10 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
         app_context.pop("template_branch")
         app_context.pop("template_hash")
 
+        # Remove the PEP621 keys that are defined as lists so they can be
+        # nested into the `pep621` key.
+        authors = app_context.pop("authors")
+
         # Augment with some extra fields.
         app_context.update(
             {
@@ -1634,6 +1652,10 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
                 # Properties that are a function of the execution
                 "year": date.today().strftime("%Y"),
                 "month": date.today().strftime("%B"),
+                # Include PEP621 values that involve lists.
+                "pep621": {
+                    "authors": authors,
+                },
             }
         )
 

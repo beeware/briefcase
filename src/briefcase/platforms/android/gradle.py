@@ -189,7 +189,7 @@ class GradleMixin(_MixinBase):
         # Ensure that the `min_os_version` is an int so it can be compared numerically
         app.min_os_version = int(app.min_os_version)
 
-        return super().finalize_app_config(app)
+        return super().finalize_app_config(app, **kwargs)
 
     def verify_tools(self):
         """Verify that the Android APK tools in `briefcase` will operate on this system,
@@ -274,6 +274,9 @@ class GradleMixin(_MixinBase):
 
         if x_permissions["photo_library"]:
             permissions["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] = {}
+
+        if x_permissions["notifications"]:
+            permissions["android.permission.POST_NOTIFICATIONS"] = {}
 
         # Override any permission and entitlement definitions
         # with the platform-specific definitions

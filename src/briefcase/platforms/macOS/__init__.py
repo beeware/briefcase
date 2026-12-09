@@ -136,7 +136,7 @@ class macOSMixin(_MixinBase):
         # decimal point; 27 -> "27.0"; "15.1.2" -> "15.1"
         app.min_os_version = ".".join([*str(app.min_os_version).split("."), "0"][:2])
 
-        return super().finalize_app_config(app)
+        return super().finalize_app_config(app, **kwargs)
 
     def verify_app(self, app: FinalizedAppConfig):
         super().verify_app(app)
@@ -285,6 +285,22 @@ that is not synchronized with iCloud, and re-run `briefcase {self.command}`.""")
 
 
 class macOSCreateMixin(AppPackagesMergeMixin):
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        This path is only valid for framework builds. Non-framework builds (i.e.,
+        apps that use ``env_manager = "conda"``) don't use a support package
+        downloaded by Briefcase, so the support package isn't verified for those
+        apps.
+
+        :param app: The config object for the app
+        """
+        return (
+            self.support_path(app)
+            / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+            / "Versions/Current/lib"
+        )
+
     def generate_app_template(self, app: FinalizedAppConfig):
         """Create an application bundle.
 

@@ -31,7 +31,7 @@ class macOSXcodeMixin(macOSMixin):
         "macOS applications require the Xcode command line "
         "tools, which are only available on macOS."
     )
-    app_template_hash = "sha1:aa98ef7183ba43f417ef82092c7ae049438967fd"
+    app_template_hash = "sha1:35f74d86ec45a5aa4f72f4e74b9536aa6f605262"
 
     def verify_tools(self):
         Xcode.verify(self.tools)

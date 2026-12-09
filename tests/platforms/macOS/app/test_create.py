@@ -48,9 +48,14 @@ def test_finalize_default_min_os_version(create_command, first_app_config):
     """If the app doesn't specify a min OS version, finalizing applies the default."""
     assert getattr(first_app_config, "min_os_version", None) is None
 
-    finalized_app_config = create_command.finalize_app_config(first_app_config)
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
 
     assert finalized_app_config.min_os_version == "11.0"
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
@@ -71,9 +76,14 @@ def test_finalize_explicit_min_os_version(
     """If the app explicitly specifies a min OS version, that version takes priority."""
     first_app_config.min_os_version = value
 
-    finalized_app_config = create_command.finalize_app_config(first_app_config)
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
 
     assert finalized_app_config.min_os_version == finalized
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
@@ -1465,3 +1475,13 @@ support_path="First App.app/Contents/Resources/python"
     # Old content no longer exists.
     assert not (resource_path / "lib/old.so").exists()
     assert not (resource_path / "other/content.txt").exists()
+
+
+def test_support_lib_path(create_command, first_app, tmp_path):
+    """The macOS support library path is inside the Python framework."""
+    assert create_command.support_lib_path(first_app) == (
+        tmp_path
+        / "base_path/build/first-app/macos/app/support"
+        / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+        / "Versions/Current/lib"
+    )

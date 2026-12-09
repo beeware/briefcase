@@ -390,6 +390,14 @@ def test_build_app_with_support_package_update(
         },
     )
 
+    # Fake the standard library zip that the support package provides, so that
+    # the support package passes verification.
+    create_file(
+        build_command.bundle_path(first_app_templated)
+        / f"src/python{build_command.python_version_tag.replace('.', '')}.zip",
+        "",
+    )
+
     # Build the app with a support package update
     build_command(first_app_templated, update_support=True)
 

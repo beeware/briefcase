@@ -43,9 +43,14 @@ def test_finalize_default_min_os_version(create_command, first_app_config):
     """If the app doesn't specify a min OS version, finalizing applies the default."""
     assert getattr(first_app_config, "min_os_version", None) is None
 
-    finalized_app_config = create_command.finalize_app_config(first_app_config)
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
 
     assert finalized_app_config.min_os_version == "17.0"
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
@@ -66,9 +71,14 @@ def test_finalize_explicit_min_os_version(
     """If the app explicitly specifies a min OS version, that version takes priority."""
     first_app_config.min_os_version = value
 
-    finalized_app_config = create_command.finalize_app_config(first_app_config)
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
 
     assert finalized_app_config.min_os_version == finalized
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
@@ -627,3 +637,12 @@ def test_permissions_context(create_command, first_app, permissions, info, conte
     x_permissions = create_command._x_permissions(first_app)
     # Check that the final platform permissions are rendered as expected.
     assert context == create_command.permissions_context(first_app, x_permissions)
+
+
+def test_support_lib_path(create_command, first_app, tmp_path):
+    """The iOS support library path is the shared lib folder of the XCframework."""
+    create_command.support_path = mock.MagicMock(return_value=tmp_path / "support")
+
+    assert create_command.support_lib_path(first_app) == (
+        tmp_path / "support/Python.xcframework/lib"
+    )
