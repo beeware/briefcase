@@ -115,7 +115,7 @@ The development signing identity to use when running on a physical device. Can b
 
 The following options can be added to the `tool.briefcase.app.<appname>.iOS.app` section of your `pyproject.toml` file.
 
-### `entitlement`
+### `entitlement`  { #ios-entitlement }
 
 A property whose sub-attributes define keys that will be added to the app's entitlements file. Each entry will be converted into a key in the entitlements file. For example, specifying:
 
