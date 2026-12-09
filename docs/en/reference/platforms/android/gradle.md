@@ -339,6 +339,7 @@ Briefcase cross platform permissions map to `<uses-permission>` declarations in 
 * [`permission.fine_location`][permissionfine_location]: `android.permission.ACCESS_FINE_LOCATION`
 * [`permission.background_location`][permissionbackground_location]: `android.permission.ACCESS_BACKGROUND_LOCATION`
 * [`permission.photo_library`][permissionphoto_library]: `android.permission.READ_MEDIA_VISUAL_USER_SELECTED`
+* [`permission.notifications`][permissionnotifications]: `android.permission.POST_NOTIFICATIONS`
 
 Every application will be automatically granted the `android.permission.INTERNET` and `android.permission.NETWORK_STATE` permissions.
 
