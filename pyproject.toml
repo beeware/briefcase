@@ -74,7 +74,7 @@ dependencies = [
     # Replace this pin with a release requirement once xbuild releases the fix for running
     # pip in an Android environment on Windows, support for 32-bit ARM Android, and
     # Android downloads from Google's mirror of Maven Central (beeware/xbuild#122).
-    "xbuild @ git+https://github.com/kattni/xbuild.git@395ba7b3a8d0b3e2a48e4fcbe31e2a8c2273e516",
+    "xbuild @ git+https://github.com/beeware/xbuild.git@82bd003e6acc112d3028979dec3f2450a5766ef4",
     #
     # For the remaining packages: We set the lower version limit to the lowest possible
     # version that satisfies our API needs. If the package uses semver, we set a limit
