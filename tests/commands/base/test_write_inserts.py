@@ -174,7 +174,7 @@ def test_write_insert_handles_html_and_css_markers(base_command, project_path):
     out = target.read_text(encoding="utf-8")
 
     # Ensure both banners appear, new content is inserted, and old content removed
-    assert "<!--------------------------------------------------" in out
+    assert "<!--================================================" in out
     assert "<link/>" in out
     assert "/**************************************************" in out
     assert "h1{}" in out

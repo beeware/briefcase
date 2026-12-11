@@ -55,11 +55,12 @@ from briefcase.platforms import get_output_formats, get_platforms
 
 TOML_SAFE_NONE = "<::NONE::>"
 
-# Banner templates (Constants used in write_inserts)
+# Banner templates (Constants used in write_inserts). HTML_BANNER is also used in
+# XML files, so it must be a valid XML comment: it can't contain "--".
 HTML_BANNER = (
-    "<!--------------------------------------------------\n"
+    "<!--================================================\n"
     " * {package}\n"
-    " -------------------------------------------------->\n"
+    " ================================================-->\n"
     "{content}"
 )
 
