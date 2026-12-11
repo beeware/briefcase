@@ -119,6 +119,7 @@ class iOSSigningIdentity:
 class iOSXcodePassiveMixin(iOSMixin):
     output_format = "Xcode"
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
+    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
     app_template_hash = "sha1:26262f6b3a2e14528b5cbc3a1289830aaf17e4c5"
 
     def __init__(self, *args, **kwargs):
@@ -225,6 +226,7 @@ class iOSXcodePassiveMixin(iOSMixin):
 
         return {
             "info": info,
+            "entitlements": getattr(app, "entitlement", {}),
         }
 
 
