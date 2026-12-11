@@ -302,7 +302,8 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
             source = self.base_path / google_services_json
             if not source.is_file():
                 raise BriefcaseCommandError(
-                    f"Couldn't find Google services file {google_services_json}."
+                    f"Couldn't find Google services file {google_services_json}. It "
+                    "can be downloaded from the Firebase console page for your app."
                 )
             self.tools.shutil.copyfile(
                 source, self.bundle_path(app) / "app/google-services.json"
