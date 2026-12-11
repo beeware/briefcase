@@ -366,12 +366,25 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
     def install_app_inserts(self, app: FinalizedAppConfig):
         """Write the inserts provided by the app's requirements into the project.
 
-        Inserts are read from each installed package's `deploy/inserts` folder. Insert
-        files are the same for every ABI, so they are in the `common` folder.
+        Inserts are read from each installed package's `deploy/inserts` folder, and
+        whole files from its `deploy/files` folder. These files are the same for
+        every ABI, so they are in the `common` folder.
 
         :param app: The config object for the app.
         """
         common_path = self.app_packages_path(app) / "common"
+        for files_path in sorted(common_path.glob("*/deploy/files")):
+            for path in sorted(files_path.rglob("*")):
+                if path.is_file():
+                    relative_path = path.relative_to(files_path)
+                    self.console.info(
+                        f"    {path.relative_to(common_path).as_posix()}: "
+                        f"Adding {relative_path.as_posix()}"
+                    )
+                    target = self.project_path(app) / relative_path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    self.tools.shutil.copyfile(path, target)
+
         inserts: dict[str, dict[str, dict[str, str]]] = {}
         for path in sorted(common_path.glob("*/deploy/inserts/**/*")):
             if path.is_file():

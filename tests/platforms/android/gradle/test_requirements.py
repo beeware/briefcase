@@ -168,7 +168,7 @@ def test_single_abi(command, first_app_generated):
 
 
 def test_inserts(command, first_app_generated):
-    """Inserts from installed packages are written into the project."""
+    """Inserts and files from installed packages are written into the project."""
     first_app_generated.requires = ["example"]
     manifest_path = (
         command.bundle_path(first_app_generated) / "app/src/main/AndroidManifest.xml"
@@ -191,6 +191,10 @@ def test_inserts(command, first_app_generated):
                 / "example/deploy/inserts/app/src/main/AndroidManifest.xml~manifest",
                 "<uses-permission />",
             )
+            create_file(
+                target / "example/deploy/files/app/src/main/java/Example.java",
+                "class Example {}",
+            )
 
     command.tools.subprocess.run.side_effect = install
     venv = command.create_app_environment(
@@ -202,3 +206,6 @@ def test_inserts(command, first_app_generated):
     command.install_app_requirements(first_app_generated, venv)
 
     assert "    <uses-permission />\n" in manifest_path.read_text(encoding="utf-8")
+    assert (
+        command.bundle_path(first_app_generated) / "app/src/main/java/Example.java"
+    ).read_text(encoding="utf-8") == "class Example {}"
