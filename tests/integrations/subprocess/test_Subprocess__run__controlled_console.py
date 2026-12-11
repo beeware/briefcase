@@ -236,6 +236,29 @@ def test_calledprocesserror(mock_sub, streaming_process, sleep_zero, capsys):
     assert exc.value.stderr == stderr_output
 
 
+def test_calledprocesserror_logs_stderr(
+    mock_sub, streaming_process, sleep_zero, capsys
+):
+    """Captured stderr from a failed streamed command is written to the log."""
+    mock_sub.tools.console.verbosity = LogLevel.DEBUG
+    streaming_process.stderr.read.return_value = "stderr output\nline 2"
+
+    with (
+        pytest.raises(subprocess.CalledProcessError),
+        mock_sub.tools.console.wait_bar(),
+    ):
+        mock_sub.run(
+            ["hello", "world"],
+            check=True,
+            stderr=subprocess.PIPE,
+        )
+
+    output = capsys.readouterr().out
+    assert "Command Error Output (stderr):" in output
+    assert ">>>     stderr output" in output
+    assert ">>>     line 2" in output
+
+
 def test_invalid_invocations(mock_sub):
     """Ensure run cannot be used in a Wait Bar with invalid arguments."""
     with pytest.raises(AssertionError), mock_sub.tools.console.wait_bar():
