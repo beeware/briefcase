@@ -167,6 +167,39 @@ def test_get_license_from_pyproject(
     )
 
 
+@pytest.mark.parametrize(
+    ("license_expression", "license_id"),
+    [
+        ("BSD-3-Clause", "BSD-3-Clause"),
+        ("MIT", "MIT"),
+        ("Some text that isn't a known license", "LicenseRef-Other"),
+    ],
+)
+def test_get_license_from_bare_license_string(
+    convert_command,
+    license_expression,
+    license_id,
+    monkeypatch,
+):
+    mock_selection_question = MagicMock()
+    monkeypatch.setattr(
+        convert_command.console, "selection_question", mock_selection_question
+    )
+    (convert_command.base_path / "pyproject.toml").write_text(
+        f'[project]\nlicense = "{license_expression}"', encoding="utf-8"
+    )
+
+    convert_command.input_license(None)
+
+    mock_selection_question.assert_called_once_with(
+        intro=PartialMatchString("Based on the PEP621 formatted pyproject.toml"),
+        description="Project License",
+        options=LICENSE_OPTIONS,
+        default=license_id,
+        override_value=None,
+    )
+
+
 def test_no_license_hint(convert_command, monkeypatch):
     mock_selection_question = MagicMock()
     monkeypatch.setattr(

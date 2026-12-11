@@ -257,3 +257,29 @@ def test_two_warnings_without_license_and_changelog_file(
         mock.call(license_warning),
         mock.call(changelog_warning),
     ]
+
+
+@pytest.mark.parametrize("test_source_dir", ["tests"])
+def test_bare_license_string(
+    convert_command,
+    project_dir_with_files,
+    dummy_app_name,
+    test_source_dir,
+):
+    """A bare PEP 639 `license = "..."` string doesn't crash the migration."""
+    create_file(
+        convert_command.base_path / "pyproject.toml",
+        """
+[project]
+name = "app_name"
+license = "BSD-3-Clause"
+""",
+    )
+
+    convert_command.migrate_necessary_files(
+        project_dir_with_files,
+        test_source_dir,
+        dummy_app_name,
+    )
+
+    assert (convert_command.base_path / "LICENSE").is_file()
