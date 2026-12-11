@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 from collections.abc import Collection
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from briefcase.commands import (
@@ -361,6 +361,34 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
         for directory in ["common", *abis]:
             (app_packages_path / directory).mkdir(parents=True)
         super().install_app_requirements(app, venv)
+        self.install_app_inserts(app)
+
+    def install_app_inserts(self, app: FinalizedAppConfig):
+        """Write the inserts provided by the app's requirements into the project.
+
+        Inserts are read from each installed package's `deploy/inserts` folder. Insert
+        files are the same for every ABI, so they are in the `common` folder.
+
+        :param app: The config object for the app.
+        """
+        common_path = self.app_packages_path(app) / "common"
+        inserts: dict[str, dict[str, dict[str, str]]] = {}
+        for path in sorted(common_path.glob("*/deploy/inserts/**/*")):
+            if path.is_file():
+                relative_path = PurePosixPath(path.relative_to(common_path).as_posix())
+                self._handle_insert(
+                    common_path,
+                    relative_path,
+                    relative_path.parts[0],
+                    inserts,
+                )
+
+        for target, target_inserts in sorted(inserts.items()):
+            self.write_inserts(
+                self.project_path(app),
+                Path(target),
+                target_inserts,
+            )
 
     def _install_app_requirements(
         self,

@@ -165,3 +165,40 @@ def test_single_abi(command, first_app_generated):
         )
         == 1
     )
+
+
+def test_inserts(command, first_app_generated):
+    """Inserts from installed packages are written into the project."""
+    first_app_generated.requires = ["example"]
+    manifest_path = (
+        command.bundle_path(first_app_generated) / "app/src/main/AndroidManifest.xml"
+    )
+    create_file(
+        manifest_path,
+        "<manifest>\n"
+        "    <!--@@ manifest:start @@-->\n"
+        "    <!--@@ manifest:end @@-->\n"
+        "</manifest>\n",
+    )
+
+    def install(args, **kwargs):
+        if "install" in args:
+            target = Path(
+                next(arg[9:] for arg in args if str(arg).startswith("--target="))
+            )
+            create_file(
+                target
+                / "example/deploy/inserts/app/src/main/AndroidManifest.xml~manifest",
+                "<uses-permission />",
+            )
+
+    command.tools.subprocess.run.side_effect = install
+    venv = command.create_app_environment(
+        first_app_generated,
+        platform="android",
+        arch="arm64",
+    )
+
+    command.install_app_requirements(first_app_generated, venv)
+
+    assert "    <uses-permission />\n" in manifest_path.read_text(encoding="utf-8")

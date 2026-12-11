@@ -373,6 +373,31 @@ This is done to ensure that an app is not prevented from installing if the devic
 feature."android.hardware.location.gps" = True
 ```
 
+## Inserts
+
+A package can add content to specific locations (called "slots") in the generated Android project. For example, a GUI toolkit can use an insert to declare a permission or a broadcast receiver that it needs in every app that uses it.
+
+When Briefcase installs an app's requirements (when running `briefcase create`, or `briefcase update -r`), it reads the inserts from each installed package and writes them into the matching slots.
+
+The Android template provides the following slots in `app/src/main/AndroidManifest.xml`:
+
+* `manifest`: Content inside the `<manifest>` element, before `<application>`, such as `<uses-permission>` declarations.
+* `application`: Content inside the `<application>` element, such as `<receiver>` or `<service>` declarations.
+
+To provide an insert, a package includes a file in its `deploy/inserts/` directory. The file's name is the path of the target file (relative to the root of the Gradle project), a tilde (`~`), and the name of the slot:
+
+```text
+<package>/deploy/inserts/<path-to-target-file>~<slot-name>
+```
+
+For example, a package named `mypackage` could declare a broadcast receiver by including a file named `mypackage/deploy/inserts/app/src/main/AndroidManifest.xml~application`, containing:
+
+```xml
+<receiver
+    android:name="org.beeware.android.MyReceiver"
+    android:exported="false" />
+```
+
 ## Platform quirks
 
 ### Availability of third-party packages  { #android-third-party-packages }
