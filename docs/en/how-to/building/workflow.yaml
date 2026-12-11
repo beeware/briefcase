@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [ "Windows", "macOS", "Ubuntu-24.04", "Fedora-40", "iOS", "Android"]
+        target: [ "Windows", "macOS", "Ubuntu-24.04", "Fedora-45", "iOS", "Android"]
         include:
           - target: "Windows"
             output-format: "app"
@@ -42,13 +42,13 @@ jobs:
             briefcase-run-prefix: "xvfb-run"
             briefcase-args: "--target ubuntu:24.04"
 
-          - target: "Fedora-40"
+          - target: "Fedora-45"
             platform: "Linux"
             output-format: "system"
             runs-on: "ubuntu-latest"
             pre-command: "sudo apt -y install socat"
             briefcase-run-prefix: "xvfb-run"
-            briefcase-args: "--target fedora:40"
+            briefcase-args: "--target fedora:45"
 
           - target: "iOS"
             output-format: "Xcode"
