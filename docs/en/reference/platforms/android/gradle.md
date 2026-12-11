@@ -400,6 +400,8 @@ For example, a package named `mypackage` could declare a broadcast receiver by i
 
 A package can also add whole files to the project, such as Java source files. Briefcase copies each file in a package's `deploy/files/` directory into the Gradle project, at the same path relative to the root of the project. If the template already has a file at that path, the package's file replaces it. For example, Briefcase copies `mypackage/deploy/files/app/src/main/java/org/beeware/android/MyReceiver.java` to `app/src/main/java/org/beeware/android/MyReceiver.java`.
 
+When Briefcase reinstalls an app's requirements, it first removes the inserts and files that the previously installed packages provided, so that content from a package you have removed doesn't stay in the project.
+
 ## Platform quirks
 
 ### Availability of third-party packages  { #android-third-party-packages }

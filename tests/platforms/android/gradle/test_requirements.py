@@ -62,8 +62,20 @@ def test_shared_requirements(command, first_app_generated, version):
 
 @pytest.mark.parametrize("requires", [[], ["replacement==2.0"]])
 def test_removed_requirements(command, first_app_generated, requires):
-    """Updating requirements removes old packages, including removed ABIs."""
+    """Updating requirements removes old packages, including removed ABIs, and the
+    files and inserts they provided."""
     packages_path = command.app_packages_path(first_app_generated)
+    bundle_path = command.bundle_path(first_app_generated)
+    create_file(packages_path / "common/old/deploy/files/java/Old.java", "class Old {}")
+    create_file(bundle_path / "java/Old.java", "class Old {}")
+    create_file(
+        packages_path / "common/old/deploy/inserts/app/AndroidManifest.xml~manifest",
+        "<old />",
+    )
+    create_file(
+        bundle_path / "app/AndroidManifest.xml",
+        "<!--@@ manifest:start @@-->\n<old />\n<!--@@ manifest:end @@-->\n",
+    )
     create_file(packages_path / "common/old.py", "old dependency")
     create_file(packages_path / "arm64-v8a/old.so", "old binary")
     create_file(packages_path / "x86_64/old.so", "removed ABI")
@@ -82,6 +94,10 @@ def test_removed_requirements(command, first_app_generated, requires):
     assert not (packages_path / "common/old.py").exists()
     assert not (packages_path / "arm64-v8a/old.so").exists()
     assert not (packages_path / "x86_64").exists()
+    assert not (bundle_path / "java/Old.java").exists()
+    assert "<old />" not in (bundle_path / "app/AndroidManifest.xml").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_test_and_debugger_requirements(command, first_app_generated):

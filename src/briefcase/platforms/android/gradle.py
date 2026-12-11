@@ -356,12 +356,42 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
     ):
         app_packages_path = self.app_packages_path(app)
         if app_packages_path.exists():
+            self.remove_app_inserts(app)
             self.tools.shutil.rmtree(app_packages_path)
         abis = self.android_abis(app)
         for directory in ["common", *abis]:
             (app_packages_path / directory).mkdir(parents=True)
         super().install_app_requirements(app, venv)
         self.install_app_inserts(app)
+
+    def remove_app_inserts(self, app: FinalizedAppConfig):
+        """Remove the inserts and files provided by the app's installed requirements.
+
+        This runs before the requirements are reinstalled, so that the project doesn't
+        keep content from a package that has been removed or changed.
+
+        :param app: The config object for the app.
+        """
+        common_path = self.app_packages_path(app) / "common"
+        project_path = self.project_path(app)
+        for files_path in common_path.glob("*/deploy/files"):
+            for path in files_path.rglob("*"):
+                if path.is_file():
+                    (project_path / path.relative_to(files_path)).unlink(
+                        missing_ok=True
+                    )
+
+        # Empty every slot that an installed package wrote an insert into.
+        slots: dict[str, dict[str, dict[str, str]]] = {}
+        for inserts_path in common_path.glob("*/deploy/inserts"):
+            for path in inserts_path.rglob("*"):
+                relative_path = path.relative_to(inserts_path).as_posix()
+                if path.is_file() and "~" in relative_path:
+                    target, slot = relative_path.rsplit("~", 1)
+                    slots.setdefault(target, {})[slot] = {}
+
+        for target, target_slots in sorted(slots.items()):
+            self.write_inserts(project_path, Path(target), target_slots)
 
     def install_app_inserts(self, app: FinalizedAppConfig):
         """Write the inserts provided by the app's requirements into the project.
