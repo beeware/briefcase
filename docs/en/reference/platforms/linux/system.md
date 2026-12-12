@@ -121,7 +121,7 @@ The following Linux vendors are known to work as Docker targets:
 
 - Debian (e.g., `debian:bookworm` or `debian:12`)
 - Ubuntu (e.g., `ubuntu:noble` or `ubuntu:24.04`)
-- Fedora (e.g, `fedora:41`)
+- Fedora (e.g., `fedora:45`)
 - AlmaLinux (e.g., `almalinux:9`)
 - Red Hat Enterprise Linux (e.g., `redhat/ubi9:9`)
 - openSUSE Tumbleweed (e.g., `"opensuse/tumbleweed:latest"`)
