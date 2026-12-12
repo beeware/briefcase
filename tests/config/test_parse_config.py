@@ -1,4 +1,5 @@
 import subprocess
+import tomllib
 from email.message import Message
 from unittest.mock import Mock
 
@@ -1893,3 +1894,35 @@ def test_deprecated_author_email_with_explicit_authors(tmp_path):
         match=r"The configuration defines both `authors` and the deprecated",
     ):
         parse_config(config_file, platform="macOS", output_format="app", console=Mock())
+
+
+def test_deprecated_author_config_message_is_valid_toml(tmp_path):
+    """The suggested `authors` snippet is valid TOML, even with special characters."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        r"""
+        [tool.briefcase]
+        project_name = "awesome-app"
+        bundle = "com.example"
+        version = "1.2.3"
+        license = "MIT"
+        author = 'Jane "JD" Developer \ Zoë'
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    console = Mock()
+    parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    message = console.warning_banner.call_args.args[1]
+    start = message.index("authors = [")
+    snippet = message[start : message.index("]", start) + 1].replace("{{", "{")
+    assert tomllib.loads(snippet) == {
+        "authors": [{"name": 'Jane "JD" Developer \\ Zoë'}]
+    }

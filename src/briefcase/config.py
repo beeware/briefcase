@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import keyword
 import re
 import subprocess
@@ -1393,7 +1394,10 @@ def handle_deprecated_author_config(global_config, console):
         entry["email"] = author_email
     global_config["authors"] = [entry]
 
-    inline_table = ", ".join(f'{key} = "{value}"' for key, value in entry.items())
+    inline_table = ", ".join(
+        f"{key} = {json.dumps(value, ensure_ascii=False)}"
+        for key, value in entry.items()
+    )
 
     console.warning_banner(
         "Deprecated author configuration",
