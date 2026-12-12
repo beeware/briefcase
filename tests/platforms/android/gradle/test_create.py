@@ -103,6 +103,27 @@ def test_support_package_filename(create_command):
 
 
 @pytest.mark.parametrize(
+    ("bundle_identifier", "application_id"),
+    [
+        # By default, the application ID is the package name and module name.
+        (None, "com.example.first_app"),
+        # An explicit bundle identifier replaces it.
+        ("org.pycon.us", "org.pycon.us"),
+    ],
+)
+def test_application_id(
+    create_command,
+    first_app_config,
+    bundle_identifier,
+    application_id,
+):
+    """Create adds the Android application ID to the template context."""
+    first_app_config.explicit_bundle_identifier = bundle_identifier
+    context = create_command.output_format_template_context(first_app_config)
+    assert context["application_id"] == application_id
+
+
+@pytest.mark.parametrize(
     ("version", "build", "version_code"),
     [
         ("0.1", None, "10000"),

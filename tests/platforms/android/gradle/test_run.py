@@ -386,7 +386,21 @@ def test_prepare_target_idle_emulator(run_command, first_app_config):
     assert run_command.target_avd == "idleDevice"
 
 
-def test_run_existing_device(run_command, first_app_config):
+@pytest.mark.parametrize(
+    ("bundle_identifier", "package"),
+    [
+        # By default, the app is installed and started by package name and module name.
+        (None, "com.ex_ample.first_app"),
+        # An explicit bundle identifier replaces it.
+        ("org.pycon.us", "org.pycon.us"),
+    ],
+)
+def test_run_existing_device(
+    run_command,
+    first_app_config,
+    bundle_identifier,
+    package,
+):
     """An app can be run on an existing device."""
     # Target a running physical device.
     run_command.target_device = "exampleDevice"
@@ -406,6 +420,7 @@ def test_run_existing_device(run_command, first_app_config):
     # Set up app config to have a `-` in the `bundle`, to ensure it gets
     # normalized into a `_` via `package_name`.
     first_app_config.bundle = "com.ex-ample"
+    first_app_config.explicit_bundle_identifier = bundle_identifier
 
     # Invoke run_app
     run_command.run_app(
@@ -419,10 +434,10 @@ def test_run_existing_device(run_command, first_app_config):
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
         run_command.binary_path(first_app_config),
-        f"{first_app_config.package_name}.{first_app_config.module_name}",
+        package,
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
-        f"{first_app_config.package_name}.{first_app_config.module_name}",
+        package,
     )
 
     run_command.tools.mock_adb.revoke_permission.assert_not_called()
@@ -431,7 +446,7 @@ def test_run_existing_device(run_command, first_app_config):
     run_command.tools.mock_adb.reverse.assert_not_called()
 
     run_command.tools.mock_adb.start_app.assert_called_once_with(
-        f"{first_app_config.package_name}.{first_app_config.module_name}",
+        package,
         "org.beeware.android.MainActivity",
         [],
         {},
@@ -441,7 +456,7 @@ def test_run_existing_device(run_command, first_app_config):
     run_command.tools.mock_adb.reverse_remove.assert_not_called()
 
     run_command.tools.mock_adb.pidof.assert_called_once_with(
-        f"{first_app_config.package_name}.{first_app_config.module_name}",
+        package,
         quiet=2,
     )
     run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
