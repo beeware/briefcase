@@ -3,19 +3,8 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from briefcase.platforms.web.static import StaticWebBuildCommand
 
-
-@pytest.fixture
-def build_command(dummy_console, tmp_path):
-    return StaticWebBuildCommand(
-        console=dummy_console,
-        base_path=tmp_path / "base_path",
-        data_path=tmp_path / "briefcase",
-    )
-
-
-def test_handle_insert_register_valid_file(build_command, tmp_path):
+def test_handle_insert_register_valid_file(base_command, tmp_path):
     """Valid insert is registered under target/slot."""
     wheel_path = Path(tmp_path) / "dummy-1.2.3.whl"
     filename = "dummy/deploy/inserts/index.html~header"
@@ -24,8 +13,8 @@ def test_handle_insert_register_valid_file(build_command, tmp_path):
 
     inserts = {}
     with zipfile.ZipFile(wheel_path) as zf:
-        build_command._handle_insert(
-            wheel=zf,
+        base_command._handle_insert(
+            root=zipfile.Path(zf),
             path=PurePosixPath(filename),
             package_key="pkg 1.0",
             inserts=inserts,
@@ -44,7 +33,7 @@ def test_handle_insert_register_valid_file(build_command, tmp_path):
     ],
 )
 def test_handle_insert_skip_dir_entries(
-    build_command,
+    base_command,
     tmp_path,
     capsys,
     entry,
@@ -62,8 +51,8 @@ def test_handle_insert_skip_dir_entries(
     # Run the handler against this entry
     inserts = {}
     with zipfile.ZipFile(wheel_path) as zf:
-        build_command._handle_insert(
-            wheel=zf,
+        base_command._handle_insert(
+            root=zipfile.Path(zf),
             path=PurePosixPath(entry),
             package_key="pkg 1.0",
             inserts=inserts,
@@ -81,7 +70,7 @@ def test_handle_insert_skip_dir_entries(
 
 
 def test_handle_insert_missing_tilde_skipped(
-    build_command,
+    base_command,
     tmp_path,
     capsys,
 ):
@@ -95,8 +84,8 @@ def test_handle_insert_missing_tilde_skipped(
     inserts = {}
     # Run handler directly on the invalid file
     with zipfile.ZipFile(wheel_filename) as zf:
-        build_command._handle_insert(
-            wheel=zf,
+        base_command._handle_insert(
+            root=zipfile.Path(zf),
             path=PurePosixPath(missing_tilde),
             package_key="pkg 1.0",
             inserts=inserts,
@@ -110,7 +99,7 @@ def test_handle_insert_missing_tilde_skipped(
     assert "must match '<target>~<insert>'" in output
 
 
-def test_handle_insert_append_existing_contrib(build_command, tmp_path):
+def test_handle_insert_append_existing_contrib(base_command, tmp_path):
     """Second insert with same contrib key appends with newline."""
     wheel_path = Path(tmp_path) / "dummy-1.2.3.whl"
     filename = "dummy/deploy/inserts/index.html~header"
@@ -120,15 +109,15 @@ def test_handle_insert_append_existing_contrib(build_command, tmp_path):
     inserts = {}
     # First registration creates contrib entry
     with zipfile.ZipFile(wheel_path) as zf:
-        build_command._handle_insert(
-            wheel=zf,
+        base_command._handle_insert(
+            root=zipfile.Path(zf),
             path=PurePosixPath(filename),
             package_key="pkg 1.0",
             inserts=inserts,
         )
         # Second registration appends to same key
-        build_command._handle_insert(
-            wheel=zf,
+        base_command._handle_insert(
+            root=zipfile.Path(zf),
             path=PurePosixPath(filename),
             package_key="pkg 1.0",
             inserts=inserts,
@@ -143,7 +132,7 @@ def test_handle_insert_append_existing_contrib(build_command, tmp_path):
 
 
 def test_handle_insert_non_utf8_raises(
-    build_command,
+    base_command,
     tmp_path,
 ):
     """Non-UTF8 insert content raises UnicodeDecodeError."""
@@ -155,8 +144,8 @@ def test_handle_insert_non_utf8_raises(
 
     inserts = {}
     with zipfile.ZipFile(wheel_path) as zf, pytest.raises(UnicodeDecodeError):
-        build_command._handle_insert(
-            wheel=zf,
+        base_command._handle_insert(
+            root=zipfile.Path(zf),
             path=PurePosixPath(filename),
             package_key="pkg 1.0",
             inserts=inserts,
