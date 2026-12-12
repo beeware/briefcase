@@ -615,6 +615,9 @@ class Subprocess(Tool):
             self.stream_output(args[0], process, filter_func=filter_func)
             if process.stderr and kwargs["stderr"] != subprocess.STDOUT:
                 stderr = process.stderr.read()
+        # Captured stderr is not streamed to the console, so write it to the log
+        # to ensure error details are available when debugging a failure.
+        self._log_output("", stderr)
         return_code = process.poll()
         self._log_return_code(return_code)
 
