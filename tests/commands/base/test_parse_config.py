@@ -3,7 +3,7 @@ from packaging.version import Version
 
 from briefcase.exceptions import BriefcaseConfigError
 
-from ...utils import create_file
+from ...utils import create_file, create_toml_file
 
 
 def test_missing_config(base_command):
@@ -191,6 +191,54 @@ def test_parse_config_with_overrides(base_command):
     assert base_command.apps["secondapp"].custom == "something special"
     assert base_command.apps["secondapp"].mystery == "overridden"
     assert base_command.apps["secondapp"].extra == "something"
+
+
+def test_parse_config_with_user_config(base_command, mock_global_user_config_path):
+    """User configs are merged under pyproject.toml and command line overrides."""
+    create_toml_file(
+        mock_global_user_config_path,
+        {
+            "custom": "global value",
+            "extra": "global value",
+            "description": "global value",
+            "mystery": "global value",
+        },
+    )
+    create_toml_file(
+        base_command.base_path / ".briefcase" / "config.toml",
+        {
+            "extra": "project value",
+            "description": "project value",
+            "mystery": "project value",
+        },
+    )
+    filename = base_command.base_path / "pyproject.toml"
+    create_file(
+        filename,
+        """
+        [tool.briefcase]
+        project_name = "sample-project"
+        version = "1.2.3"
+        description = "A sample app"
+        bundle = "org.beeware"
+        license = "MIT"
+
+        [tool.briefcase.app.firstapp]
+        sources = ['src/firstapp']
+    """,
+    )
+
+    # Parse the configuration, with an override
+    base_command.parse_config(filename, {"mystery": "overridden"})
+
+    # A setting that is only in the global user config is used.
+    assert base_command.apps["firstapp"].custom == "global value"
+    # The project user config overrides the global user config.
+    assert base_command.apps["firstapp"].extra == "project value"
+    # pyproject.toml overrides both user configs.
+    assert base_command.apps["firstapp"].description == "A sample app"
+    # The command line overrides everything.
+    assert base_command.apps["firstapp"].mystery == "overridden"
 
 
 def test_parse_config_with_invalid_override(base_command):

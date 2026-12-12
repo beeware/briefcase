@@ -103,7 +103,7 @@ The development signing identity to use when building for a physical device. Acc
 
 #### `-d [<device>]` / `--device [<device>]`
 
-The device to target. Can be either a UDID, a device name (e.g., `"iPhone 11"`), a device name and OS version (`"iPhone 11::iOS 13.3"`), or `auto`. `auto` is the default behavior; Briefcase will automatically select an "entry level" iPhone simulator (e.g., an iPhone SE, or iPhone 16e) on the most recent available iOS version. To see the full list of available simulators and connected physical devices, and select from that list, provide `-d`/`--device` with no value.
+The device to target. Can be either a UDID, a device name (e.g., `"iPhone 11"`), a device name and OS version (`"iPhone 11::iOS 13.3"`), or `auto`. `auto` is the default behavior; Briefcase will use the app's configured [`device`](#ios-device) if one has been set, and will otherwise automatically select an "entry level" iPhone simulator (e.g., an iPhone SE, or iPhone 16e) on the most recent available iOS version. To see the full list of available simulators and connected physical devices, and select from that list, provide `-d`/`--device` with no value.
 
 If any physical devices are known to your Mac, the list of iOS versions will include a *Physical devices* option. Devices that aren't ready to run apps (because they aren't paired with your Mac, don't have Developer Mode enabled, or can't be reached) are labeled with the reason. A physical device can also be selected using its name, or its UDID (as reported by `xcrun devicectl list devices --columns udid`). See [Deployment to physical iOS devices][ios-deploy] for details.
 
@@ -113,7 +113,17 @@ The development signing identity to use when running on a physical device. Can b
 
 ## Application configuration
 
-The following options can be added to the `tool.briefcase.app.<appname>.iOS.app` section of your `pyproject.toml` file.
+The following options can be added to the `tool.briefcase.app.<appname>.iOS` section of your `pyproject.toml` file.
+
+### `device`  { #ios-device }
+
+The device to target when building or running the app, if a device isn't specified with `-d`/`--device`. Accepts the same values as `-d`/`--device`: a UDID, a device name (e.g., `"iPhone 15"`), or a device name and iOS version (e.g., `"iPhone 15::iOS 17.0"`).
+
+The device you use is usually a personal preference, rather than a property of the app, so this setting is normally defined in a user configuration file with [`briefcase config`](../../commands/config.md), rather than in `pyproject.toml`:
+
+```console
+$ briefcase config iOS.device "iPhone 15::iOS 17.0"
+```
 
 ### `entitlement`  { #ios-entitlement }
 
@@ -245,7 +255,7 @@ $ briefcase run iOS -d
 
 Briefcase will then ask you to select a development signing identity, unless you provide one with `-i`/`--identity`. Briefcase will build the app for the device, install it, and start it, streaming the app's output to the console until the app exits. Type CTRL-C to stop the app.
 
-Running `briefcase run iOS` without `-d` will always select a simulator, even when a physical device is connected.
+Running `briefcase run iOS` without `-d` will select a simulator, even when a physical device is connected, unless a physical device is the app's configured [`device`](#ios-device).
 
 If the app has already been built for a physical device, Briefcase won't rebuild it. To rebuild the app (for example, to sign it with a different identity, or to renew an expired provisioning profile), run `briefcase build iOS -d`.
 

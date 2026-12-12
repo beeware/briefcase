@@ -17,6 +17,7 @@ from build.util import project_wheel_metadata
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.utils import InvalidName, canonicalize_name
 from packaging.version import InvalidVersion, Version
+from platformdirs import PlatformDirs
 
 from briefcase.debuggers.base import BaseDebugger
 from briefcase.platforms import get_output_formats, get_platforms
@@ -790,6 +791,87 @@ def merge_config(config, data):
     config.update(data)
 
 
+def global_user_config_path() -> Path:
+    """The path to the global (per-user) configuration file.
+
+    :returns: Path to `config.toml` in the platform's user config directory.
+    """
+    dirs = PlatformDirs("org.beeware.briefcase", "BeeWare")
+    return Path(dirs.user_config_dir) / "config.toml"
+
+
+def project_user_config_path(project_root: Path) -> Path:
+    """The path to a project's user configuration file.
+
+    :param project_root: The Briefcase project root.
+    :returns: Path to `config.toml` in the project's `.briefcase` directory.
+    """
+    return project_root / ".briefcase" / "config.toml"
+
+
+def read_user_config(path: Path) -> dict:
+    """Read a user-level configuration file.
+
+    The file is TOML without the `[tool.briefcase]` header. It can
+    contain top-level settings, which apply to every app, and platform
+    subtables such as `iOS` or `android`. It cannot define apps; an `[app]`
+    table is only allowed in `pyproject.toml`.
+
+    :param path: Path to a user configuration TOML file.
+    :returns: The parsed configuration as a dictionary; an empty dict if the
+        file does not exist.
+    :raises BriefcaseConfigError: If the file is not valid TOML, or includes a
+        `[tool.briefcase]` header or an `[app]` table.
+    """
+    if not path.exists():
+        return {}
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise BriefcaseConfigError(
+            f"Invalid TOML in user configuration {path}: {e}"
+        ) from e
+    except OSError as e:
+        raise BriefcaseConfigError(
+            f"Unable to read user configuration {path}: {e}"
+        ) from e
+
+    tool = data.get("tool")
+    if isinstance(tool, dict) and isinstance(tool.get("briefcase"), dict):
+        raise BriefcaseConfigError(
+            f"User configuration {path} must not include a [tool.briefcase] "
+            "header; its contents are the configuration."
+        )
+
+    if "app" in data:
+        raise BriefcaseConfigError(
+            f"User configuration {path} must not include an [app] table; "
+            "app-specific settings can only be defined in pyproject.toml."
+        )
+
+    return data
+
+
+def load_user_config(project_root: Path) -> list[dict]:
+    """Load the global and per-project user configuration files.
+
+    The files are returned separately. Each file is resolved for the platform and output
+    format being targeted before it is merged; the per-project user config takes
+    precedence over the global user config regardless of the level at which each file
+    defines a setting; `parse_config` is responsible for merging the user configuration
+    with the `pyproject.toml` configuration.
+
+    :param project_root: The Briefcase project root.
+    :returns: The user configurations; first the global user config,
+    then the per-project user config.
+    """
+    return [
+        read_user_config(global_user_config_path()),
+        read_user_config(project_user_config_path(project_root)),
+    ]
+
+
 def get_license_from_text(license_text: str, default: str | None = None) -> str | None:
     """Infer the SPDX license identifier from the text of a license file.
 
@@ -1412,7 +1494,74 @@ def handle_deprecated_author_config(global_config, console):
     )
 
 
-def parse_config(config_file: Path, platform, output_format, console):
+def extract_platform_config(
+    config: dict,
+    platform: str,
+    output_format: str,
+    all_platforms: list[str],
+    all_formats: list[str],
+) -> dict | None:
+    """Extract the configuration for a specific platform and output format.
+
+    :param config: The configuration to process.
+    :param platform: The platform being targeted.
+    :param output_format: The output format being targeted.
+    :param all_platforms: The names of all supported platforms.
+    :param all_formats: The names of all supported output formats for 'platform'.
+    :returns: The configuration for the requested platform, including any
+        configuration for the requested output format; or `None` if there is no
+        configuration for the requested platform.
+    """
+    platform_data = None
+    for p in all_platforms:
+        try:
+            platform_block = config.pop(p)
+
+            if p == platform:
+                # If the platform matches the requested format, preserve
+                # it for later use.
+                platform_data = platform_block
+                merge_config(platform_data, platform_data)
+
+                # The platform configuration will contain a section
+                # for each configured output format. Iterate over all
+                # the output format of the platform, and remove these
+                # output format configurations. Keep a copy of the output
+                # format configuration if it matches the requested output
+                # format, and merge it into the platform's configuration.
+                format_data = None
+                for f in all_formats:
+                    try:
+                        format_block = platform_data.pop(f)
+
+                        if f == output_format:
+                            # If the output format matches the requested
+                            # one, preserve it.
+                            format_data = format_block
+
+                    except KeyError:
+                        pass
+
+                # If we found a specific configuration for the requested
+                # output format, add it to the platform configuration,
+                # overwriting any platform-level settings with format-level
+                # values.
+                if format_data:
+                    merge_config(platform_data, format_data)
+
+        except KeyError:
+            pass
+
+    return platform_data
+
+
+def parse_config(
+    config_file: Path,
+    platform,
+    output_format,
+    console,
+    user_configs: list[dict] | None = None,
+):
     """Parse the briefcase section of the pyproject.toml configuration file.
 
     This method only does basic structural parsing of the TOML, looking for,
@@ -1437,6 +1586,10 @@ def parse_config(config_file: Path, platform, output_format, console):
     :param platform: The platform being targeted
     :param output_format: The output format
     :param console: The console to use for any output or logging.
+    :param user_configs: The user-level configurations. Each one is resolved for
+    the targeted platform and output format before it is merged (per-project user config
+    takes precedence over the global user config). These values are used as defaults,
+    with `pyproject.toml` taking precedence.
     :returns: A dictionary of configuration data. The top level dictionary is
         keyed by the names of the apps that are declared; each value is
         itself the configuration data merged from global, app, platform and
@@ -1450,9 +1603,36 @@ def parse_config(config_file: Path, platform, output_format, console):
         raise BriefcaseConfigError(f"Invalid pyproject.toml: {e}") from e
 
     try:
-        global_config = pyproject["tool"]["briefcase"]
+        pyproject_briefcase = pyproject["tool"]["briefcase"]
     except KeyError as e:
         raise BriefcaseConfigError("No tool.briefcase section in pyproject.toml") from e
+
+    # For consistent results, sort the platforms and formats
+    all_platforms = sorted(get_platforms().keys())
+    all_formats = sorted(get_output_formats(platform).keys())
+
+    # The user configs (global, then per-project) sit underneath
+    # pyproject.toml. Each can contain platform tables (e.g., `[android]`), so
+    # each one is resolved before it is merged: tables for other platforms are
+    # dropped, and the table for the targeted platform (and output format) is
+    # flattened into the top level. Because the resolved configs are merged in
+    # order, a per-project setting overrides a global one, regardless of the
+    # level at which each file defines it. pyproject.toml is merged last, so
+    # anything it defines takes precedence over both. The user configs are
+    # copied, so the caller's data isn't modified.
+    global_config = {}
+    for user_config in copy.deepcopy(user_configs or []):
+        user_platform_data = extract_platform_config(
+            user_config,
+            platform=platform,
+            output_format=output_format,
+            all_platforms=all_platforms,
+            all_formats=all_formats,
+        )
+        if user_platform_data:
+            merge_config(user_config, user_platform_data)
+        merge_config(global_config, user_config)
+    merge_config(global_config, pyproject_briefcase)
 
     # Must run before the PEP 621 merge, so the coerced `authors` value takes
     # precedence over any `[project]` definition.
@@ -1471,10 +1651,6 @@ def parse_config(config_file: Path, platform, output_format, console):
 
     warn_invalid_legacy_project_name(global_config, console)
 
-    # For consistent results, sort the platforms and formats
-    all_platforms = sorted(get_platforms().keys())
-    all_formats = sorted(get_output_formats(platform).keys())
-
     try:
         all_apps = global_config.pop("app")
     except KeyError as e:
@@ -1489,45 +1665,13 @@ def parse_config(config_file: Path, platform, output_format, console):
         # and remove these platform configurations. Keep a copy of the platform
         # configuration if it matches the requested platform, and merge it
         # into the app's configuration
-        platform_data = None
-        for p in all_platforms:
-            try:
-                platform_block = app_data.pop(p)
-
-                if p == platform:
-                    # If the platform matches the requested format, preserve
-                    # it for later use.
-                    platform_data = platform_block
-                    merge_config(platform_data, platform_data)
-
-                    # The platform configuration will contain a section
-                    # for each configured output format. Iterate over all
-                    # the output format of the platform, and remove these
-                    # output format configurations. Keep a copy of the output
-                    # format configuration if it matches the requested output
-                    # format, and merge it into the platform's configuration.
-                    format_data = None
-                    for f in all_formats:
-                        try:
-                            format_block = platform_data.pop(f)
-
-                            if f == output_format:
-                                # If the output format matches the requested
-                                # one, preserve it.
-                                format_data = format_block
-
-                        except KeyError:
-                            pass
-
-                    # If we found a specific configuration for the requested
-                    # output format, add it to the platform configuration,
-                    # overwriting any platform-level settings with format-level
-                    # values.
-                    if format_data:
-                        merge_config(platform_data, format_data)
-
-            except KeyError:
-                pass
+        platform_data = extract_platform_config(
+            app_data,
+            platform=platform,
+            output_format=output_format,
+            all_platforms=all_platforms,
+            all_formats=all_formats,
+        )
 
         # Now construct the final configuration.
         # First, convert the requirement definition at the global level

@@ -157,7 +157,7 @@ The device or emulator to target. Can be specified in one of the following forms
 
     If no device type is specified, a default device with a default skin will be used. If no system image is specified, a default system image will be used. If a device type is specified, but no *skin* is specified, a "skinless" device will be created.
 
-* `auto` to select a default emulator device. Briefcase will create an emulator based on a recent Android version if one does not exist.
+* `auto` to use the app's configured [`device`](#android-device). If no device has been configured, Briefcase will select a default emulator device, creating an emulator based on a recent Android version if one does not exist.
 
 If this option is not provided, `auto` will be used. To see the full list of available devices and emulators (including the option to create a new emulator) and select from that list, provide `-d`/`--device` with no value.
 
@@ -256,6 +256,16 @@ Some Toga widgets need additional libraries. New Toga projects list these librar
 ### `build_gradle_extra_content`
 
 A string providing additional Gradle settings to use when building your app. This will be added verbatim to the end of your `app/build.gradle` file.
+
+### `device`  { #android-device }
+
+The device or emulator to use when running the app, if a device isn't specified with `-d`/`--device`. Can be the serial number of a connected physical device, or `@` followed by the name of an existing Android virtual device (AVD) (e.g., `@beePhone`).
+
+The device you use is usually a personal preference, rather than a property of the app, so this setting is normally defined in a user configuration file with [`briefcase config`](../../commands/config.md), rather than in `pyproject.toml`:
+
+```console
+$ briefcase config android.device "@beePhone"
+```
 
 ### `feature`
 

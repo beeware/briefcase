@@ -41,6 +41,8 @@ Each setting can be specified:
 
 When building an application in a particular output format, Briefcase will look for settings in the same order. For example, if you're building a macOS DMG for an application called `myapp`, Briefcase will look for macOS DMG settings for `myapp`, then for macOS settings for `myapp`, then for `myapp` settings, then for project-level settings.
 
+The device used to run iOS and Android apps can also be defined in a user configuration file, using the [`briefcase config`](commands/config.md) command. Settings in `pyproject.toml` take precedence over settings in user configuration files.
+
 ### `[tool.briefcase]`
 
 The base `[tool.briefcase]` section declares settings that project specific, or are common to all applications in this repository.

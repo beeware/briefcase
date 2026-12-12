@@ -31,6 +31,7 @@ from briefcase.config import (
     EnvManagerT,
     FinalizedAppConfig,
     GlobalConfig,
+    load_user_config,
     parse_config,
 )
 from briefcase.console import MAX_TEXT_WIDTH, Console
@@ -1223,6 +1224,10 @@ any compatibility problems, and then add the compatibility declaration.
         return
 
     def parse_config(self, filename, overrides):
+        # Load user's global and per-project configuration; this is the
+        # starting point that the pyproject.toml configuration is merged over.
+        user_configs = load_user_config(self.base_path)
+
         try:
             # Parse the content of the pyproject.toml file, extracting
             # any platform and output format configuration for each app,
@@ -1232,6 +1237,7 @@ any compatibility problems, and then add the compatibility declaration.
                 platform=self.platform,
                 output_format=self.output_format,
                 console=self.console,
+                user_configs=user_configs,
             )
 
             # Create the global config
