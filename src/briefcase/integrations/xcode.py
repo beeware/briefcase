@@ -11,7 +11,7 @@ from packaging.version import Version
 
 from briefcase.exceptions import BriefcaseCommandError, CommandOutputParseError
 from briefcase.integrations.base import Tool, ToolCache
-from briefcase.integrations.subprocess import json_parser
+from briefcase.integrations.subprocess import JsonT, json_parser
 
 
 class DeviceState(enum.Enum):
@@ -19,6 +19,20 @@ class DeviceState(enum.Enum):
     BOOTED = 1
     SHUTTING_DOWN = 10
     UNKNOWN = 99
+
+
+def simctl_json_parser(json_output: str) -> JsonT:
+    """Parse the output of `xcrun simctl list -j` as JSON.
+
+    On the first run after an iOS simulator is installed or updated, simctl
+    prints progress messages (e.g., "Install Started") before the JSON document.
+    These lines are skipped, so that the JSON document can be parsed.
+
+    :param json_output: The output of the simctl command
+    :returns: The parsed JSON document
+    """
+    match = re.search(r"^\s*\{", json_output, re.MULTILINE)
+    return json_parser(json_output[match.start() :] if match else json_output)
 
 
 class Xcode(Tool):
@@ -398,7 +412,7 @@ and install the simulator.
 
     try:
         simctl_data = tools.subprocess.parse_output(
-            json_parser,
+            simctl_json_parser,
             ["xcrun", "simctl", "list", "-j"],
         )
 

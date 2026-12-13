@@ -71,6 +71,27 @@ def test_simctl_output_parse_error(mock_tools, simulator):
         get_simulators(mock_tools, "iOS", simulator_location=simulator)
 
 
+def test_stray_output_before_json(mock_tools, simulator):
+    """If simctl prints progress output before the JSON, the JSON is still parsed."""
+    mock_tools.subprocess.check_output.return_value = (
+        "Install Started\n"
+        "1%.........20.........40.........60.........80.........Install Succeeded\n"
+        + simctl_result("iOS-13.2-only")
+    )
+
+    simulators = get_simulators(
+        mock_tools,
+        "iOS",
+        simulator_location=simulator,
+    )
+
+    assert list(simulators) == ["iOS 13.2"]
+    assert len(simulators["iOS 13.2"]) == 10
+
+    # The prompt was not shown
+    mock_tools.console.assert_not_called()
+
+
 def test_no_runtimes(mock_tools, simulator):
     """If there are no runtimes available, no simulators will be found."""
     mock_tools.subprocess.check_output.return_value = simctl_result("no-runtimes")
