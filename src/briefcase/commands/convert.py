@@ -459,6 +459,20 @@ class ConvertCommand(NewCommand):
         author_email = self.input_email(author, bundle, override_value=email_override)
         return [{"name": author, "email": author_email}]
 
+    def _first_license_file(self) -> Path | None:
+        """Find the first license file declared in PEP 639 `license-files`.
+
+        :returns: The path to the first matching license file, or `None` if no
+            license files are declared or no patterns match an existing file.
+        """
+        for pattern in self.pep621_data.get("license-files", []):
+            matches = sorted(
+                path for path in self.base_path.glob(pattern) if path.is_file()
+            )
+            if matches:
+                return matches[0]
+        return None
+
     def get_license_hint(self) -> tuple[str | None, str]:
         """Get hint for project license, either by reading pyproject.toml or the license
         file.
@@ -471,15 +485,30 @@ class ConvertCommand(NewCommand):
 
         # If there is license information in the pyproject.toml file, use that,
         # otherwise check the license file
-        if "text" in self.pep621_data.get("license", {}):
+        license_config = self.pep621_data.get("license")
+        if isinstance(license_config, str):
+            # A bare string is either a PEP 639 SPDX expression, or pre-PEP 621
+            # free-form license text.
+            default = (
+                license_config
+                if license_config in LICENSE_OPTIONS
+                else get_license_from_text(license_config, default="LicenseRef-Other")
+            )
+            default_source = "the license in pyproject.toml"
+        elif isinstance(license_config, dict) and "text" in license_config:
             default = get_license_from_text(
-                self.pep621_data["license"]["text"], default="LicenseRef-Other"
+                license_config["text"],
+                default="LicenseRef-Other",
             )
             default_source = "the PEP621 formatted pyproject.toml"
-        elif "file" in self.pep621_data.get("license", {}):
-            license_text = (
-                self.base_path / self.pep621_data["license"]["file"]
-            ).read_text(encoding="utf-8")
+        elif isinstance(license_config, dict) and "file" in license_config:
+            license_text = (self.base_path / license_config["file"]).read_text(
+                encoding="utf-8"
+            )
+            default = get_license_from_text(license_text, default="LicenseRef-Other")
+            default_source = "the license file"
+        elif license_path := self._first_license_file():
+            license_text = license_path.read_text(encoding="utf-8")
             default = get_license_from_text(license_text, default="LicenseRef-Other")
             default_source = "the license file"
         elif (self.base_path / "LICENSE").exists():
@@ -609,10 +638,15 @@ class ConvertCommand(NewCommand):
         """
         self.merge_or_copy_pyproject(project_dir / "pyproject.toml")
 
-        # Copy license file if not already there
-        license_file = self.pep621_data.get("license", {}).get("file")
+        # Copy a template license file if the project doesn't already define one
+        license_config = self.pep621_data.get("license")
+        has_license_file = (
+            (isinstance(license_config, dict) and "file" in license_config)
+            or "license-files" in self.pep621_data
+            or (self.base_path / "LICENSE").exists()
+        )
 
-        if license_file is None and not (self.base_path / "LICENSE").exists():
+        if not has_license_file:
             self.console.warning(
                 f"\nLicense file not found in '{self.base_path}'. "
                 "Briefcase will create a template 'LICENSE' file."
