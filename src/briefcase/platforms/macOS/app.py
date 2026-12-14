@@ -28,7 +28,7 @@ from briefcase.platforms.macOS.utils import AppPackagesMergeMixin
 class macOSAppMixin(macOSMixin):
     output_format = "app"
     supports_external_packaging = True
-    app_template_hash = "sha1:123d2d2004c75feac7b8ea477edd52c8f745bdff"
+    app_template_hash = "sha1:d6bb27823d5d1841e8a63e7d1db88a527d0082b2"
 
     def project_path(self, app):
         return self.binary_path(app) / "Contents"

@@ -21,7 +21,7 @@ from briefcase.platforms.windows import (
 
 class WindowsVisualStudioMixin(WindowsMixin):
     output_format = "VisualStudio"
-    app_template_hash = "sha1:1d411c16d3ec8e03768f54ed71a72c7d9aad04df"
+    app_template_hash = "sha1:9e30aac8cc1f1595ec6592c963920a7d4f951da4"
 
     @property
     def packaging_root(self):

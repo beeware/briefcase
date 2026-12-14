@@ -81,7 +81,7 @@ class NewCommand(BaseCommand):
     template_url = "https://github.com/beeware/briefcase-template"
 
     # The expected commit hash of the project template
-    template_hash = "sha1:461bbeb26d15412f3715e2c2a8b14f68de5f3da9"
+    template_hash = "sha1:192e756be93f45ddad448f32b7d5288ad5da2218"
 
     def bundle_path(self, app):
         """A placeholder; New command doesn't have a bundle path."""

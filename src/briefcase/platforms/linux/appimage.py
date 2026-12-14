@@ -39,7 +39,7 @@ class LinuxAppImagePassiveMixin(LinuxMixin):
         "Linux AppImages can only be built on Linux, or on macOS using Docker."
     )
     platform_target_version: str | None = "0.3.20"
-    app_template_hash = "sha1:cf28c1004b0b08f0370e08c72b97435d94fd63e8"
+    app_template_hash = "sha1:c0513612e21a57d61abca6b5d0a07f3db9068da7"
 
     def appdir_path(self, app):
         return self.bundle_path(app) / f"{app.formal_name}.AppDir"

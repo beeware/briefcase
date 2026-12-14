@@ -275,6 +275,17 @@ will result in an `AndroidManifest.xml` declaration of:
 
 The use of some cross-platform permissions will imply the addition of features; see [the discussion on Android permissions][android-permissions] for more details.
 
+### `google_services_json`
+
+The path, relative to your project, of the `google-services.json` file for your app's Firebase project. If this is defined, the file is copied into the Android project, and the app is built with Firebase Cloud Messaging, so it can receive push messages. The Android package name registered in Firebase must match your app's (for example, `com.example.helloworld`). If the file changes, run `briefcase update android --update-resources` to copy it into the project again.
+
+/// warning | Do not commit this file to version control!
+
+The `google-services.json` file contains sensitive information, such as API keys. It should *not* be committed to version control. Any user needing to build the app should download the file from the Firebase console into the location specified in `pyproject.toml`. If you need to build your project in a CI system, the file content should be treated as a secret and injected as part of the build process.
+
+///
+
+
 ### `min_os_version`
 
 The minimum API level that the app will support (i.e., the `minSdkVersion` for the app). This is *not* the Android version; it is the underlying API level. For example, Android 9 uses an API level of 28; if you wanted to specify Android 9 as your minimum supported version, you would define `min_os_version = "28"`.

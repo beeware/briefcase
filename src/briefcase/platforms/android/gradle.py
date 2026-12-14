@@ -84,7 +84,7 @@ class GradleMixin(_MixinBase):
     platform = "android"
     platform_target_version = "0.3.27"
     hidden_app_properties: Collection[str] = {"permission", "feature"}
-    app_template_hash = "sha1:0a2b6eb5562b6d435c6ae60351fd5339895c844c"
+    app_template_hash = "sha1:27f6c4edd7cab3390ebc87fd9c2b352a0aa7a631"
     min_android_sdk_level = 24
 
     @property
@@ -292,6 +292,22 @@ class GradleMixin(_MixinBase):
 
 class GradleCreateCommand(GradleMixin, CreateCommand):
     description = "Create and populate an Android Gradle project."
+
+    def install_app_resources(self, app: FinalizedAppConfig):
+        super().install_app_resources(app=app)
+
+        # Apps that use Firebase, such as for push messages, need the Firebase
+        # project's google-services.json file in the app module.
+        if google_services_json := getattr(app, "google_services_json", None):
+            source = self.base_path / google_services_json
+            if not source.is_file():
+                raise BriefcaseCommandError(
+                    f"Couldn't find Google services file {google_services_json}. It "
+                    "can be downloaded from the Firebase console page for your app."
+                )
+            self.tools.shutil.copyfile(
+                source, self.bundle_path(app) / "app/google-services.json"
+            )
 
     def cleanup_app_content(self, app: FinalizedAppConfig):
         # Chaquopy manages bytecode in its build environment. Removing those files

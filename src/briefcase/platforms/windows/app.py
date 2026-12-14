@@ -24,7 +24,7 @@ from briefcase.platforms.windows import (
 class WindowsAppMixin(WindowsMixin):
     output_format = "app"
     supports_external_packaging = True
-    app_template_hash = "sha1:2d09a250a214f3df400d5401766f39f8a6bc4ef3"
+    app_template_hash = "sha1:0556e8123233f43a2281fbd3ecbb4100039b495e"
 
     @property
     def packaging_root(self):
