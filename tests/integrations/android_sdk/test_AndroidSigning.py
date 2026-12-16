@@ -46,7 +46,11 @@ def test_create_keystore(
         "",  # Accept the default alias
     ]
 
-    assert signing.select_keystore(first_app_config) == AndroidSigningConfig(
+    # The key password is ignored, because a PKCS12 keystore only has one password.
+    assert signing.select_keystore(
+        first_app_config,
+        key_password="ignored",
+    ) == AndroidSigningConfig(
         keystore=keystore,
         keystore_password="storepass",
         key_alias="mykey",

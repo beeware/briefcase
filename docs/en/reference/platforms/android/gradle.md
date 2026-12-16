@@ -149,7 +149,7 @@ The alias of the signing key within the keystore.
 
 #### `--key-password <password>`
 
-The password for the signing key itself. If not provided, it defaults to the keystore password.
+The password for the signing key itself, if it's different from the keystore password. This only applies to existing keystores; when Briefcase creates a new keystore, the key always has the same password as the keystore.
 
 If all the required signing options are provided, the artefact will be signed non-interactively. Otherwise, Briefcase will prompt for any missing details in an interactive session, or fail if input is disabled.
 

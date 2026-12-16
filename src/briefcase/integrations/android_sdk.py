@@ -1849,7 +1849,8 @@ In future, you can reuse this keystore by running:
         :param keystore_password: The keystore password; defaults to the value of the
             `BRIEFCASE_KEYSTORE_PASSWORD` environment variable
         :param key_alias: The alias of the key in the keystore
-        :param key_password: The key password; defaults to the keystore password
+        :param key_password: The key password; defaults to the keystore password.
+            Ignored when creating a new keystore.
         :returns: The details of the selected keystore
         """
         if keystore is None:
@@ -1876,7 +1877,8 @@ In future, you can reuse this keystore by running:
                     default="mykey",
                 )
             ),
-            key_password=key_password,
+            # A new keystore uses the same password for the keystore and the key.
+            key_password=None if create else key_password,
         )
         if create:
             self.create_keystore(app, config)
