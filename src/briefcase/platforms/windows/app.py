@@ -9,7 +9,7 @@ from briefcase.commands import (
     PublishCommand,
     UpdateCommand,
 )
-from briefcase.config import BaseConfig
+from briefcase.config import FinalizedAppConfig
 from briefcase.exceptions import BriefcaseCommandError
 from briefcase.integrations.rcedit import RCEdit
 from briefcase.integrations.windows_sdk import WindowsSDK
@@ -23,8 +23,12 @@ from briefcase.platforms.windows import (
 
 class WindowsAppMixin(WindowsMixin):
     output_format = "app"
-    packaging_root = Path("src")
     supports_external_packaging = True
+    app_template_hash = "sha1:0556e8123233f43a2281fbd3ecbb4100039b495e"
+
+    @property
+    def packaging_root(self):
+        return Path("src")
 
     def project_path(self, app):
         return self.bundle_path(app)
@@ -56,7 +60,7 @@ class WindowsAppBuildCommand(WindowsAppMixin, BuildCommand):
         with suppress(BriefcaseCommandError):
             WindowsSDK.verify(tools=self.tools)
 
-    def build_app(self, app: BaseConfig, **kwargs):
+    def build_app(self, app: FinalizedAppConfig, **kwargs):
         """Build the application.
 
         :param app: The config object for the app
@@ -114,7 +118,7 @@ Recreating the app layout may also help resolve this issue:
                         self.binary_path(app).relative_to(self.bundle_path(app)),
                         "--set-version-string",
                         "CompanyName",
-                        app.author,
+                        (app.authors or [{}])[0].get("name", ""),
                         # "FileDescription" is the label that appears as a grouping
                         # in the Task Manager when the application runs.
                         "--set-version-string",

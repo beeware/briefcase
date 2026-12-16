@@ -8,6 +8,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from functools import cache
 from pathlib import Path, PosixPath, PurePosixPath
+from typing import Any
 
 from packaging.version import InvalidVersion, Version
 
@@ -35,48 +36,6 @@ version {docker_version}. Visit:
 
 to download and install an updated version of Docker.
 """
-    UNKNOWN_DOCKER_VERSION_WARNING = """
-*************************************************************************
-** WARNING: Unable to determine the version of Docker                  **
-*************************************************************************
-
-    Briefcase will proceed, assuming everything is OK. If you
-    experience problems, this is almost certainly the cause of those
-    problems.
-
-    Please report this as a bug at:
-
-      https://github.com/beeware/briefcase/issues/new
-
-    In your report, please including the output from running:
-
-      $ docker --version
-
-    from the command prompt.
-
-*************************************************************************
-"""
-    DOCKER_INSTALLATION_STATUS_UNKNOWN_WARNING = """
-*************************************************************************
-** WARNING: Unable to determine if Docker is installed                 **
-*************************************************************************
-
-    Briefcase will proceed, assuming everything is OK. If you
-    experience problems, this is almost certainly the cause of those
-    problems.
-
-    Please report this as a bug at:
-
-      https://github.com/beeware/briefcase/issues/new
-
-    In your report, please including the output from running:
-
-      $ docker --version
-
-    from the command prompt.
-
-*************************************************************************
-"""
     DOCKER_NOT_INSTALLED_ERROR = """\
 Briefcase requires Docker, but it is not installed (or is not on your PATH).
 Visit:
@@ -87,6 +46,15 @@ to download and install Docker manually.
 
 If you have installed Docker recently and are still getting this error, you may
 need to restart your terminal session.
+"""
+    DOCKER_NOT_AVAILABLE_IN_WSL_ERROR = """\
+Briefcase requires that Docker is available inside your WSL distribution.
+Install Docker Desktop and enable WSL integration for this distribution.
+See:
+
+    https://docs.docker.com/desktop/features/wsl/
+
+for details on installing and configuring Docker for WSL.
 """
 
     LACKS_PERMISSION_ERROR = """\
@@ -186,9 +154,48 @@ See https://docs.docker.com/go/buildx/ to install the buildx plugin.
                     )
                 )
         except (InvalidVersion, IndexError):
-            tools.console.warning(cls.UNKNOWN_DOCKER_VERSION_WARNING)
-        except subprocess.CalledProcessError:
-            tools.console.warning(cls.DOCKER_INSTALLATION_STATUS_UNKNOWN_WARNING)
+            tools.console.warning_banner(
+                "Unable to determine the version of Docker",
+                """
+                    Briefcase will proceed, assuming everything is OK. If you
+                    experience problems, this is almost certainly the cause of those
+                    problems.
+
+                    Please report this as a bug at:
+
+                        https://github.com/beeware/briefcase/issues/new
+
+                    In your report, please including the output from running:
+
+                        $ docker --version
+
+                    from the command prompt.
+                """,
+            )
+        except subprocess.CalledProcessError as e:
+            if "could not be found in this WSL 2 distro." in e.output:
+                raise BriefcaseCommandError(
+                    cls.DOCKER_NOT_AVAILABLE_IN_WSL_ERROR
+                ) from e
+
+            tools.console.warning_banner(
+                "Unable to determine if Docker is installed",
+                """
+                    Briefcase will proceed, assuming everything is OK. If you
+                    experience problems, this is almost certainly the cause of those
+                    problems.
+
+                    Please report this as a bug at:
+
+                        https://github.com/beeware/briefcase/issues/new
+
+                    In your report, please including the output from running:
+
+                        $ docker --version
+
+                    from the command prompt.
+                """,
+            )
         except OSError as e:
             # Docker executable doesn't exist
             raise BriefcaseCommandError(
@@ -428,7 +435,7 @@ Delete this file and run Briefcase again.
         cwd: str | os.PathLike | None = None,
         add_hosts: Iterable[tuple[str, str]] | None = None,
         **subprocess_kwargs,
-    ) -> dict[str, ...]:  # pragma: no-cover-if-is-windows
+    ) -> dict[str, Any]:  # pragma: no-cover-if-is-windows
         """Convert arguments and environment into a Docker-compatible form.
 
         Converts an argument and environment specification into a form that can be used
@@ -522,8 +529,8 @@ Delete this file and run Briefcase again.
 
     @contextlib.contextmanager
     def x11_passthrough(
-        self, subprocess_kwargs: dict[str, ...]
-    ) -> dict[str, ...]:  # pragma: no-cover-if-is-windows
+        self, subprocess_kwargs: dict[str, Any]
+    ) -> dict[str, Any]:  # pragma: no-cover-if-is-windows
         """Manager to expose the host's X11 server to a container.
 
         This allows Docker containers to use the host's X11 server with the
@@ -945,13 +952,13 @@ class DockerAppContext(Tool):
                     ) from e
 
     @contextlib.contextmanager
-    def run_app_context(self, subprocess_kwargs: dict[str, ...]) -> dict[str, ...]:
+    def run_app_context(self, subprocess_kwargs: dict[str, Any]) -> dict[str, Any]:
         """Manager to run a Briefcase project app in a container.
 
         :returns: context manager to wrap the call to Popen/run/check_output()
         """
-        with self.tools.docker.x11_passthrough(subprocess_kwargs) as subprocess_kwargs:
-            yield subprocess_kwargs
+        with self.tools.docker.x11_passthrough(subprocess_kwargs) as docker_kwargs:
+            yield docker_kwargs
 
     def run(self, args: SubprocessArgsT, **kwargs) -> None:
         """Run a process inside a Docker container."""
@@ -979,7 +986,7 @@ class DockerAppContext(Tool):
 
     def _dockerize_args(
         self, args: SubprocessArgsT, **kwargs
-    ) -> dict[str, ...]:  # pragma: no-cover-if-is-windows
+    ) -> dict[str, Any]:  # pragma: no-cover-if-is-windows
         """App-specific wrapper for Docker.dockerize_args().
 
         Uses the app's dedicated Docker image to run the container.
@@ -1003,6 +1010,6 @@ class DockerAppContext(Tool):
 
         # Convert fully-qualified paths for the host's Python to the unqualified Python
         # binary available inside the container
-        kwargs["path_map"][sys.executable] = f"python{self.python_version}"
+        kwargs["path_map"][sys.executable] = f"/usr/bin/python{self.python_version}"
 
         return self.tools.docker.dockerize_args(args, **kwargs)

@@ -5,26 +5,26 @@ import keyword
 import re
 import subprocess
 import sys
+import tomllib
 import unicodedata
 from email.utils import getaddresses
 from pathlib import Path
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from build import BuildBackendException
 from build.util import project_wheel_metadata
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
+from packaging.utils import InvalidName, canonicalize_name
 from packaging.version import InvalidVersion, Version
-
-if sys.version_info >= (3, 11):  # pragma: no-cover-if-lt-py311
-    import tomllib
-else:  # pragma: no-cover-if-gte-py311
-    import tomli as tomllib
 
 from briefcase.debuggers.base import BaseDebugger
 from briefcase.platforms import get_output_formats, get_platforms
 
 from .constants import MIME_TYPE_REGISTRIES, RESERVED_WORDS
 from .exceptions import BriefcaseConfigError, InvalidVersionError
+
+EnvManagerT = Literal["venv", "uv", "conda"]
 
 # PEP 508 restricts the naming of modules. The PEP defines a regex that uses
 # re.IGNORECASE; but in in practice, packaging uses a version that rolls out the lower
@@ -33,10 +33,18 @@ from .exceptions import BriefcaseConfigError, InvalidVersionError
 # https://github.com/pypa/packaging/blob/24.0/src/packaging/_tokenizer.py#L80
 PEP508_NAME_RE = re.compile(r"^([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9])$")
 
+APP_NAME_SPEC = (
+    "App names must not be reserved keywords such as 'and', 'for' and "
+    "'while'. They must also be valid Python identifiers when hyphens "
+    "are replaced by underscores, and PEP508 compliant (i.e., they can "
+    "only include letters, numbers, '-' and '_'; must start with a letter; "
+    "and cannot end with '-' or '_')."
+)
+
 
 def is_valid_pep508_name(app_name):
     """Determine if the name is valid by PEP508 rules."""
-    return PEP508_NAME_RE.match(app_name)
+    return PEP508_NAME_RE.fullmatch(app_name)
 
 
 def is_reserved_keyword(app_name):
@@ -44,8 +52,17 @@ def is_reserved_keyword(app_name):
     return keyword.iskeyword(app_name.lower()) or app_name.lower() in RESERVED_WORDS
 
 
+def get_module_name(app_name: str) -> str:
+    return app_name.replace("-", "_")
+
+
 def is_valid_app_name(app_name):
-    return not is_reserved_keyword(app_name) and is_valid_pep508_name(app_name)
+    module_name = get_module_name(app_name)
+    return (
+        not is_reserved_keyword(app_name)
+        and is_valid_pep508_name(module_name)
+        and module_name.isidentifier()
+    )
 
 
 def make_class_name(formal_name):
@@ -91,6 +108,11 @@ def make_class_name(formal_name):
     ):
         class_name = f"_{class_name}"
 
+    # A keyword is not a valid identifier, e.g. `class lambda(toga.App)`
+    # does not parse. Prepend an underscore, as above.
+    if keyword.iskeyword(class_name):
+        class_name = f"_{class_name}"
+
     return class_name
 
 
@@ -101,6 +123,11 @@ def validate_url(candidate):
     :returns: True. If there are any validation problems, raises ValueError with a
         diagnostic message.
     """
+    # The candidate has to be a string. Convert any non-string into an empty string
+    # which will then trigger "bad URL" behavior
+    if not isinstance(candidate, str):
+        candidate = ""
+
     result = urlparse(candidate)
     if not all([result.scheme, result.netloc]):
         raise ValueError("Not a valid URL!")
@@ -318,15 +345,24 @@ def validate_install_options_config(config, opt_type, **others):
             # Options are booleans, and are False by default
             option["default"] = bool(config_item.get("default", False))
 
+            system = config_item.get("system", "both")
+            if not isinstance(system, bool) and system != "both":
+                raise BriefcaseConfigError(
+                    f"System setting for {opt_type} option {name!r} must be a "
+                    "boolean or 'both'."
+                )
+
+            option["system"] = system
+
     return options
 
 
-VALID_BUNDLE_RE = re.compile(r"[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$")
+VALID_BUNDLE_RE = re.compile(r"[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+")
 
 
 def is_valid_bundle_identifier(bundle):
     """Check if the bundle identifier follows the basic reversed domain name pattern."""
-    return VALID_BUNDLE_RE.match(bundle) is not None
+    return VALID_BUNDLE_RE.fullmatch(bundle) is not None
 
 
 def parse_boolean(value: str) -> bool:
@@ -392,9 +428,9 @@ class GlobalConfig(BaseConfig):
         license=None,
         license_files=None,
         url=None,
-        author=None,
-        author_email=None,
+        authors=None,
         requires_python=None,
+        default_app=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -402,11 +438,11 @@ class GlobalConfig(BaseConfig):
         self.version = version
         self.bundle = bundle
         self.url = url
-        self.author = author
-        self.author_email = author_email
+        self.authors = authors
         self.license = license
         self.license_files = [] if license_files is None else license_files
         self.requires_python = requires_python
+        self.default_app = default_app
 
         # Version number is compliant with PEP440 (and related updates):
         try:
@@ -435,6 +471,7 @@ class AppConfig(BaseConfig):
     and identity (``__eq__``/``__hash__`` based on ``app_name``).
     """
 
+    project_name: str
     app_name: str
     version: Version
     bundle: str
@@ -442,14 +479,14 @@ class AppConfig(BaseConfig):
     sources: list[str] | None
     formal_name: str
     url: str | None
-    author: str | None
-    author_email: str | None
+    authors: list[dict[str, str]] | None
     requires: list[str] | None
     icon: str | None
     document_types: dict
     permission: dict
     template: str | None
     template_branch: str | None
+    template_hash: str | None
     test_sources: list[str] | None
     test_requires: list[str] | None
     supported: bool
@@ -463,6 +500,8 @@ class AppConfig(BaseConfig):
     install_launcher: bool
     install_options: dict
     uninstall_options: dict
+    requires_python: str | None
+    env_manager: EnvManagerT
 
     test_mode: bool
     debugger: BaseDebugger | None
@@ -487,7 +526,7 @@ class AppConfig(BaseConfig):
         This is derived from the name, but:
         * all `-` have been replaced with `_`.
         """
-        return self.app_name.replace("-", "_")
+        return get_module_name(self.app_name)
 
     @property
     def bundle_name(self):
@@ -575,8 +614,7 @@ class DraftAppConfig(AppConfig):
         sources: list[str] | None = None,
         formal_name: str | None = None,
         url: str | None = None,
-        author: str | None = None,
-        author_email: str | None = None,
+        authors: list[dict[str, str]] | None = None,
         requires: list[str] | None = None,
         icon: str | None = None,
         document_type: dict | None = None,
@@ -585,6 +623,7 @@ class DraftAppConfig(AppConfig):
         permission: dict | None = None,
         template: str | None = None,
         template_branch: str | None = None,
+        template_hash: str | None = None,
         test_sources: list[str] | None = None,
         test_requires: list[str] | None = None,
         supported: bool = True,
@@ -594,6 +633,7 @@ class DraftAppConfig(AppConfig):
         external_package_path: str | None = None,
         external_package_executable_path: str | None = None,
         install_launcher: bool | None = None,
+        env_manager: EnvManagerT | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -606,14 +646,14 @@ class DraftAppConfig(AppConfig):
         self.sources = sources
         self.formal_name = app_name if formal_name is None else formal_name
         self.url = url
-        self.author = author
-        self.author_email = author_email
+        self.authors = authors
         self.requires = requires
         self.icon = icon
         self.document_types = {} if document_type is None else document_type
         self.permission = {} if permission is None else permission
         self.template = template
         self.template_branch = template_branch
+        self.template_hash = template_hash
         self.test_sources = test_sources
         self.test_requires = test_requires
         self.supported = supported
@@ -638,29 +678,25 @@ class DraftAppConfig(AppConfig):
 
         if not is_valid_app_name(self.app_name):
             raise BriefcaseConfigError(
-                f"{self.app_name!r} is not a valid app name."
-                f"\n\n"
-                "App names must not be reserved keywords such as 'and', 'for' and "
-                "'while'. They must also be PEP508 compliant (i.e., they can only "
-                "include letters, numbers, '-' and '_'; must start with a letter; "
-                "and cannot end with '-' or '_')."
+                f"{self.app_name!r} is not a valid app name.\n\n{APP_NAME_SPEC}"
             )
 
-        if not is_valid_bundle_identifier(self.bundle):
+        if not is_valid_bundle_identifier(self.bundle_identifier):
             raise BriefcaseConfigError(
-                f"{self.bundle!r} is not a valid bundle identifier."
-                f"\n\n"
-                "The bundle should be a reversed domain name. It must contain at least "
-                "2 dot-separated sections; each section may only include letters, "
-                "numbers, and hyphens; and each section may not contain any reserved "
-                "words (like 'switch', or 'while')."
+                f"{self.bundle!r} is not a valid bundle identifier.\n"
+                "\n"
+                "When the bundle is combined with an app name, it should form a "
+                "reversed domain name. The combined bundle identifier must "
+                "contain at least 2 dot-separated sections; each section may "
+                "only include letters, numbers, and hyphens; and each section "
+                "may not contain any reserved words (like 'switch', or 'while')."
             )
 
-        for document_type_id, document_type in self.document_types.items():
+        for doc_type_id, doc_type in self.document_types.items():
             validate_document_type_config(
                 self.app_name,
-                document_type_id,
-                document_type,
+                doc_type_id,
+                doc_type,
             )
 
         self.install_options = validate_install_options_config(
@@ -668,7 +704,7 @@ class DraftAppConfig(AppConfig):
         )
         self.uninstall_options = validate_install_options_config(
             uninstall_option,
-            "uininstall",
+            "uninstall",
             install=self.install_options,
         )
 
@@ -699,6 +735,13 @@ class DraftAppConfig(AppConfig):
                     f"The `sources` list for {self.app_name!r} does not include a "
                     f"package named {self.module_name!r}."
                 )
+
+        if env_manager in {"venv", "uv", "conda"}:
+            self.env_manager = env_manager
+        elif env_manager is None:
+            self.env_manager = "venv"
+        else:
+            raise BriefcaseConfigError(f"Unknown environment manager {env_manager!r}")
 
 
 class FinalizedAppConfig(AppConfig):
@@ -820,11 +863,11 @@ def _write_temp_license(base_path: Path, app_name: str, text: str) -> str | None
 
 
 def _normalize_pep639_license_config(
-    config: AppConfig,
+    config: dict[str, Any],
     app_name: str,
     base_path: Path,
     console,
-):
+) -> None:
     """Finish normalizing a PEP 639 license config.
 
     :param config: The fully-merged config dict (mutated in place).
@@ -842,7 +885,7 @@ def _normalize_pep639_license_config(
     if raw_license_files is None:
         raw_license_files = []
 
-    # Ensure `licence` is an SPDX expression
+    # Ensure `license` is an SPDX expression
     try:
         spdx_id = canonicalize_license_expression(raw_license)
     except InvalidLicenseExpression:
@@ -868,11 +911,11 @@ Update the `license` definition to a valid SPDX expression.
 
 
 def _normalize_pep621_license_text_config(
-    config: AppConfig,
+    config: dict[str, Any],
     app_name: str,
     base_path: Path,
     console,
-):
+) -> None:
     """Normalize a PEP 621 license.text config into PEP 639 form.
 
     Text could be a license identifier (which *might* even be valid SPDX), or full
@@ -890,75 +933,71 @@ def _normalize_pep621_license_text_config(
     # Attempt to identify the SPDX expression from the text content.
     spdx_id = get_license_from_text(license_text)
 
-    warning = [
-        f"""
-*******************************************************************************
-** {"WARNING: '" + app_name + "' uses PEP 621 `license.text` format":73} **
-*******************************************************************************
-
-    Briefcase now uses PEP 639 format for license definitions.
-"""
-    ]
     if spdx_id is not None:
         # SPDX identifiable.
         license = spdx_id
-        warning.append(f"""
-    PEP 639 requires the definition of both `license` and `license-files`,
-    and `license` must be a valid SPDX expression. The current value for
-    `license.text` seems to define a SPDX license of '{spdx_id}'.
-""")
+        spdx_note = (
+            "PEP 639 requires the definition of both `license` and "
+            "`license-files`, and `license` must be a valid SPDX expression. "
+            "The current value for `license.text` seems to define a SPDX "
+            f"license of '{spdx_id}'."
+        )
     else:
         # SPDX not identifiable.
         spdx_id = "<SPDX expression>"
         license = "LicenseRef-UnknownLicense"
-        warning.append(f"""
-    PEP 639 requires the definition of both `license` and `license-files`.
-    Briefcase cannot determine the current license for '{app_name}' based
-    on the value of `license.text`. A value of 'LicenseRef-UnknownLicense'
-    will be used.
-""")
+        spdx_note = (
+            "PEP 639 requires the definition of both `license` and "
+            "`license-files`. Briefcase cannot determine the current license "
+            f"for '{app_name}' based on the value of `license.text`. A value of "
+            "'LicenseRef-UnknownLicense' will be used."
+        )
 
     # Write the license text to a file under the build directory so it can
     # be referenced as a real path in license-files.
     tmp_license_file = _write_temp_license(base_path, app_name, license_text)
     if tmp_license_file:
         license_files = [tmp_license_file]
-        warning.append("""
-    The contents of `license.text` will be used as the contents of the
-    license file. This may not be correct, and should be verified.
-""")
+        file_note = (
+            "The contents of `license.text` will be used as the contents of "
+            "the license file. This may not be correct, and should be verified."
+        )
     else:
         license_files = []
-        warning.append("""
-    Your project will not have a value for `license-files`. This will
-    cause problems packaging for some platforms.
-""")
+        file_note = (
+            "Your project will not have a value for `license-files`. This will "
+            "cause problems packaging for some platforms."
+        )
 
-    warning.append(f"""
-    Update your configuration to put the full license text in a file and use
-    PEP 639 format for the license definition:
+    # Warn and finalize PEP 621 license.text coercion.
+    console.warning_banner(
+        f"'{app_name}' uses PEP 621 `license.text` format",
+        f"""
+            Briefcase now uses PEP 639 format for license definitions.
 
-        license = "{spdx_id}"
-        license-files = ["LICENSE"]
+            {spdx_note}
 
-    You should not release your project without resolving this warning.
+            {file_note}
 
-*******************************************************************************
-""")
+            Update your configuration to put the full license text in a file
+            and use PEP 639 format for the license definition:
 
-    # Warn and finalize PEP 621 license.text coercion. Use `license_files` rather than
-    # `license-files` so it's a valid attribute name.
-    console.warning("".join(warning))
+                license = "{spdx_id}"
+                license-files = ["LICENSE"]
+
+            You should not release your project without resolving this warning.
+        """,
+    )
     config["license"] = license
     config["license_files"] = license_files
 
 
 def _normalize_pep621_license_file_config(
-    config: AppConfig,
+    config: dict[str, Any],
     app_name: str,
     base_path: Path,
     console,
-):
+) -> None:
     """Normalize a PEP 621 license.file config into PEP 639 form.
 
     Read the file to infer the SPDX expression.
@@ -979,57 +1018,51 @@ def _normalize_pep621_license_file_config(
     license_text = license_path.read_text(encoding="utf-8")
     spdx_id = get_license_from_text(license_text)
 
-    warning = [
-        f"""
-*******************************************************************************
-** {"WARNING: '" + app_name + "' uses PEP 621 `license.file` format":73} **
-*******************************************************************************
-
-    Briefcase now uses PEP 639 format for license definitions.
-
-    PEP 639 requires the definition of both `license` and `license-files`.
-    The value for `license.file` will be used to populate the PEP 639
-    `licence-files` setting.
-"""
-    ]
     if spdx_id is not None:
         license = spdx_id
         # License is valid SPDX
-        warning.append(f"""
-    The license has been identified as '{spdx_id}'.
-""")
+        spdx_note = f"The license has been identified as '{spdx_id}'."
     else:
         # Can't identify SPDX for license
         license = "<SPDX expression>"
         spdx_id = "LicenseRef-UnknownLicense"
-        warning.append("""
-    A license SPDX expression could not be identified from the license file.
-    The license has been set to 'LicenseRef-UnknownLicense'
-    """)
+        spdx_note = (
+            "A license SPDX expression could not be identified from the "
+            "license file. The license has been set to "
+            "'LicenseRef-UnknownLicense'."
+        )
 
-    warning.append(f"""
-    Update your configuration to use PEP 639 format:
-
-        license = "{license}"
-        license-files = ["{license_file}"]
-
-    You should not release your project without resolving this warning.
-
-*******************************************************************************
-""")
     # Warn and finalize PEP 621 license.file coercion. Use `license_files` rather than
     # `license-files` so it's a valid attribute name.
-    console.warning("".join(warning))
+    console.warning_banner(
+        f"'{app_name}' uses PEP 621 `license.file` format",
+        f"""
+            Briefcase now uses PEP 639 format for license definitions.
+
+            PEP 639 requires the definition of both `license` and
+            `license-files`. The value for `license.file` will be used to
+            populate the PEP 639 `license-files` setting.
+
+            {spdx_note}
+
+            Update your configuration to use PEP 639 format:
+
+                license = "{license}"
+                license-files = ["{license_file}"]
+
+            You should not release your project without resolving this warning.
+        """,
+    )
     config["license"] = spdx_id
     config["license_files"] = [license_file]
 
 
 def _normalize_pre_pep621_license_config(
-    config: AppConfig,
+    config: dict[str, Any],
     app_name: str,
     base_path: Path,
     console,
-):
+) -> None:
     """Normalize a pre-PEP 621 license config into PEP 639 form.
 
     Pre-PEP 621 free-form `license` text, with no license-files. We also know that the
@@ -1049,75 +1082,72 @@ def _normalize_pre_pep621_license_config(
     # Attempt to identify the SPDX expression from the text content.
     spdx_id = get_license_from_text(license_text)
 
-    warning = [
-        f"""
-*******************************************************************************
-** {"WARNING: '" + app_name + "' uses pre-PEP 621 `license` format":73} **
-*******************************************************************************
-
-    Briefcase now uses PEP 639 format for license definitions.
-"""
-    ]
     if spdx_id is not None:
         # SPDX identifiable.
         license = spdx_id
-        warning.append(f"""
-    PEP 639 requires the definition of both `license` and `license-files`,
-    and `license` must be a valid SPDX expression. The current value for
-    `license` seems to define a SPDX license of '{spdx_id}'.
-""")
+        spdx_note = (
+            "PEP 639 requires the definition of both `license` and "
+            "`license-files`, and `license` must be a valid SPDX expression. "
+            "The current value for `license` seems to define a SPDX license "
+            f"of '{spdx_id}'."
+        )
     else:
         # SPDX not identifiable.
         spdx_id = "<SPDX expression>"
         license = "LicenseRef-UnknownLicense"
-        warning.append(f"""
-    PEP 639 requires the definition of both `license` and `license-files`.
-    Briefcase cannot determine the current license for '{app_name}' based
-    on the value of `license`. A value of 'LicenseRef-UnknownLicense' will
-    be used.
-""")
+        spdx_note = (
+            "PEP 639 requires the definition of both `license` and "
+            "`license-files`. Briefcase cannot determine the current license "
+            f"for '{app_name}' based on the value of `license`. A value of "
+            "'LicenseRef-UnknownLicense' will be used."
+        )
 
     # Write the license text to a file under the build directory so it can
     # be referenced as a real path in license-files.
     tmp_license_file = _write_temp_license(base_path, app_name, license_text)
     if tmp_license_file:
         license_files = [tmp_license_file]
-        warning.append("""
-    The contents of `license` will be used as the contents of the license
-    file. This may not be correct, and should be verified.
-""")
+        file_note = (
+            "The contents of `license` will be used as the contents of the "
+            "license file. This may not be correct, and should be verified."
+        )
     else:
         license_files = []
-        warning.append("""
-    Your project will not have a value for `license-files`. This will
-    cause problems packaging for some platforms.
-""")
-
-    warning.append(f"""
-    Update your configuration to put the full license text in a file and use
-    PEP 639 format for the license definition:
-
-        license = "{spdx_id}"
-        license-files = ["LICENSE"]
-
-    You should not release your project without resolving this warning.
-
-*******************************************************************************
-""")
+        file_note = (
+            "Your project will not have a value for `license-files`. This will "
+            "cause problems packaging for some platforms."
+        )
 
     # Warn and finalize pre-PEP 621 license coercion. Use `license_files` rather than
     # `license-files` so it's a valid attribute name.
-    console.warning("".join(warning))
+    console.warning_banner(
+        f"'{app_name}' uses pre-PEP 621 `license` format",
+        f"""
+            Briefcase now uses PEP 639 format for license definitions.
+
+            {spdx_note}
+
+            {file_note}
+
+            Update your configuration to put the full license text in a file
+            and use PEP 639 format for the license definition:
+
+                license = "{spdx_id}"
+                license-files = ["LICENSE"]
+
+            You should not release your project without resolving this warning.
+        """,
+    )
     config["license"] = license
     config["license_files"] = license_files
 
 
 def normalize_license_config(
-    config: AppConfig,
+    config: dict[str, Any],
     app_name: str,
     base_path: Path,
     console,
-):
+) -> None:
     """Normalize the `license` and `license-files` entries in a merged config.
 
     This runs after all config layers (project, global, app, platform, format) have been
@@ -1262,6 +1292,16 @@ def resolve_dynamic_pep621_config(base_path, dynamic, console):
 def merge_pep621_config(global_config, pep621_config):
     """Merge a PEP621 configuration into a Briefcase configuration."""
 
+    if "name" in pep621_config:
+        try:
+            project_name = canonicalize_name(pep621_config["name"], validate=True)
+        except (InvalidName, TypeError):
+            raise BriefcaseConfigError(
+                f"The PEP 621 project name {pep621_config['name']!r} is invalid."
+            ) from None
+
+        global_config.setdefault("project_name", project_name)
+
     if requires_python := pep621_config.get("requires-python"):
         global_config["requires_python"] = requires_python
 
@@ -1287,18 +1327,7 @@ def merge_pep621_config(global_config, pep621_config):
     maybe_update("license-files", "license-files")
     maybe_update("url", "urls", "Homepage")
     maybe_update("version", "version")
-
-    # Use the details of the first author as the Briefcase author.
-    if "author" not in global_config:
-        try:
-            global_config["author"] = pep621_config["authors"][0]["name"]
-        except (KeyError, IndexError):
-            pass
-    if "author_email" not in global_config:
-        try:
-            global_config["author_email"] = pep621_config["authors"][0]["email"]
-        except (KeyError, IndexError):
-            pass
+    maybe_update("authors", "authors")
 
     # Briefcase requires is cumulative over PEP621 dependencies
     try:
@@ -1315,6 +1344,72 @@ def merge_pep621_config(global_config, pep621_config):
         global_config["test_requires"] = pep621_test_dependencies + test_requires
     except KeyError:
         pass
+
+
+def warn_invalid_legacy_project_name(global_config, console):
+    """Warn if a legacy Briefcase project name is not valid PEP 621 metadata."""
+    try:
+        project_name = global_config["project_name"]
+    except KeyError:
+        return
+
+    try:
+        canonicalize_name(project_name, validate=True)
+    except (InvalidName, TypeError):
+        console.warning_banner(
+            "Invalid project name",
+            f"""
+                {project_name!r} is not a valid PEP 621 project name and cannot be
+                normalized. Briefcase currently accepts invalid `project_name` values
+                in the `[tool.briefcase]` configuration, but this may become an error
+                in a future version.
+
+                Update `project_name` to a valid PEP 621 project name.
+            """,
+        )
+
+
+def handle_deprecated_author_config(global_config, console):
+    """Warn about, and coerce, the deprecated `author`/`author_email` settings."""
+    if not {"author", "author_email"} & global_config.keys():
+        # No deprecated keys in the configuration.
+        return
+
+    author = global_config.pop("author", None)
+    author_email = global_config.pop("author_email", None)
+
+    if "authors" in global_config and (author or author_email):
+        raise BriefcaseConfigError(
+            "The configuration defines both `authors` and the deprecated "
+            "`author`/`author_email` settings. Remove the deprecated settings "
+            "and use `authors` alone."
+        )
+
+    # Coerce the historical settings into the PEP 621 `authors` representation.
+    entry = {}
+    if author:
+        entry["name"] = author
+    if author_email:
+        entry["email"] = author_email
+    global_config["authors"] = [entry]
+
+    inline_table = ", ".join(f'{key} = "{value}"' for key, value in entry.items())
+
+    console.warning_banner(
+        "Deprecated author configuration",
+        f"""
+            The `author` and `author_email` settings have been deprecated in favour of
+            a PEP 621 formatted `authors` setting.
+
+            Update your configuration to use `authors`:
+
+                authors = [
+                    {{{inline_table}}},
+                ]
+
+            See https://briefcase.beeware.org/en/latest/reference/configuration/#authors
+        """,
+    )
 
 
 def parse_config(config_file: Path, platform, output_format, console):
@@ -1359,6 +1454,10 @@ def parse_config(config_file: Path, platform, output_format, console):
     except KeyError as e:
         raise BriefcaseConfigError("No tool.briefcase section in pyproject.toml") from e
 
+    # Must run before the PEP 621 merge, so the coerced `authors` value takes
+    # precedence over any `[project]` definition.
+    handle_deprecated_author_config(global_config, console)
+
     # Merge the PEP621 configuration (if it exists)
     try:
         pep621_config = pyproject["project"]
@@ -1369,6 +1468,8 @@ def parse_config(config_file: Path, platform, output_format, console):
         merge_pep621_config(global_config, pep621_config)
     except KeyError:
         pass
+
+    warn_invalid_legacy_project_name(global_config, console)
 
     # For consistent results, sort the platforms and formats
     all_platforms = sorted(get_platforms().keys())
@@ -1450,8 +1551,30 @@ def parse_config(config_file: Path, platform, output_format, console):
         # Normalize license fields to PEP 639 representation.
         normalize_license_config(config, app_name, base_path, console)
 
+        # Warn if the description is too long for some packaging formats.
+        description = config.get("description")
+        if isinstance(description, str) and len(description) > 80:
+            console.warning_banner(
+                "Application description is too long",
+                f"""
+                    The description for {app_name!r} is {len(description)}
+                    characters long. Briefcase recommends a description of no
+                    more than 80 characters; longer descriptions may be
+                    truncated when packaging for some platforms.
+
+                    Move any detailed text into the `long_description` field.
+                """,
+            )
+
         # Construct a configuration object, and add it to the list
         # of configurations that are being handled.
         app_configs[app_name] = config
+
+    # A declared default app must name an app defined in this project.
+    default_app = global_config.get("default_app")
+    if default_app is not None and default_app not in app_configs:
+        raise BriefcaseConfigError(
+            f"Default app {default_app!r} is not defined in pyproject.toml"
+        )
 
     return global_config, app_configs

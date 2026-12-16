@@ -2,6 +2,233 @@
 
 <!-- towncrier release notes start -->
 
+## 0.4.8 (2026-12-09)
+
+### Features
+
+* Briefcase can now detect if the app needs to be recreated as a result of a change in the configuration properties of the app. ([#472](https://github.com/beeware/briefcase/issues/472))
+* Android emulator system images and image types can now be selected when creating a new emulator, with options ranging from API level 26 to the latest available version. ([#737](https://github.com/beeware/briefcase/issues/737))
+* Briefcase now uses Android Command-line Tools version 21.0. ([#737](https://github.com/beeware/briefcase/issues/737))
+* Briefcase can now launch iOS apps on a physical iOS device without opening Xcode. ([#860](https://github.com/beeware/briefcase/issues/860))
+* Briefcase now supports (and prefers) the PEP 621 `authors` setting. ([#1235](https://github.com/beeware/briefcase/issues/1235))
+* Briefcase can now resume the notarization of macOS `.zip` app builds without needing the contents of the `build` folder. ([#2889](https://github.com/beeware/briefcase/issues/2889))
+* Creating Python subprocesses using `subprocess` or `multiprocessing` in spawn mode is now supported by setting the `allow_subprocesses` project configuration option to `true`. ([#3078](https://github.com/beeware/briefcase/issues/3078))
+* When creating an Android emulator, Briefcase now allows you to choose a device type to emulate. ([#3125](https://github.com/beeware/briefcase/issues/3125))
+* A project can now declare a default app with `default_app` in the `[tool.briefcase]` section, so `briefcase run` and `briefcase dev` start that app without requiring `-a` when the project defines more than one app. ([#3129](https://github.com/beeware/briefcase/issues/3129))
+* Support for Python 3.16 was added. Briefcase apps using Python 3.16 can be generated on all platforms except Android. ([#3147](https://github.com/beeware/briefcase/issues/3147))
+* The default `min_os_version` on iOS was increased from 15.0 to 17.0. ([#3151](https://github.com/beeware/briefcase/issues/3151))
+* Python 3.15 can now be used in Conda-based projects. ([#3154](https://github.com/beeware/briefcase/issues/3154))
+* Conda-based projects will now use the `conda-pypi` channel to resolve dependencies. ([#3154](https://github.com/beeware/briefcase/issues/3154))
+* When running an Android app, the device or emulator to use (including the name of a new emulator) is now selected before the app is built, rather than after. ([#3158](https://github.com/beeware/briefcase/issues/3158))
+* Android apps can now use different colors in dark mode: `primary_color`, `primary_color_dark` and `accent_color` can each be a table with `day` and `night` colors. ([#3168](https://github.com/beeware/briefcase/issues/3168))
+* Android apps can now set the color of text drawn on the primary color, such as button labels, with the new `primary_text_color` setting. It defaults to white. ([#3168](https://github.com/beeware/briefcase/issues/3168))
+* New Toga projects now use the Material 3 `Theme.Material3.DayNight` theme on Android, which follows the device's light or dark mode. Existing projects keep their current theme. ([#3168](https://github.com/beeware/briefcase/issues/3168))
+* A cross-platform `permission.notifications` key was added; on Android, it maps to `android.permission.POST_NOTIFICATIONS`. ([#3179](https://github.com/beeware/briefcase/issues/3179))
+* New Toga projects now use Toga ~=0.6.0 by default. ([#3180](https://github.com/beeware/briefcase/issues/3180))
+* The default `target_os_version` on Android was increased from 36 to 37. ([#3181](https://github.com/beeware/briefcase/issues/3181))
+
+### Bugfixes
+
+* When `vswhere.exe` exists but reports no Visual Studio installations (for example, when only the standalone Visual Studio Installer or the C++ Build Tools are present), Briefcase now reports that Visual Studio is not installed, instead of failing with an unhelpful "can't retrieve installation metadata" error. ([#942](https://github.com/beeware/briefcase/issues/942))
+* Android emulators renamed in Android Studio can now be started by Briefcase. ([#1024](https://github.com/beeware/briefcase/issues/1024))
+* Briefcase now raises an error if a support package was built for a different version of Python than the one running Briefcase. ([#1581](https://github.com/beeware/briefcase/issues/1581))
+* When Docker is unavailable inside a WSL distribution, Briefcase now reports an error explaining how to enable Docker Desktop's WSL integration. ([#1634](https://github.com/beeware/briefcase/issues/1634))
+* An issue with using the `requirement_installer_args` setting with Android on Windows has been resolved. ([#2603](https://github.com/beeware/briefcase/issues/2603))
+* When a Briefcase-generated MSI installer is run in unattended/quiet mode (`/qn`), the option to disable the creation of a desktop shortcut is now correctly honored. ([#3098](https://github.com/beeware/briefcase/issues/3098))
+* Download errors now explain how to correct a missing or invalid `SSL_CERT_FILE` and which proxy settings to check after a connection failure. ([#3113](https://github.com/beeware/briefcase/issues/3113))
+* Simulated iOS apps now output directly to the console, rather than using the system log. As a result, iOS apps will no longer drop log messages when the host machine is busy, or the app produces a high rate of log output. ([#3114](https://github.com/beeware/briefcase/issues/3114))
+* When creating an Android emulator, Briefcase now ensures that the pixel density of the emulator skin matches that of the emulator image being used. ([#3125](https://github.com/beeware/briefcase/issues/3125))
+* Updating an Android app no longer removes Chaquopy's bytecode caches and unnecessarily reinstalls its requirements on the next build. ([#3126](https://github.com/beeware/briefcase/issues/3126))
+* Projects generated by `briefcase new` will now pass a `ruff check` in their initially generated state. ([#3133](https://github.com/beeware/briefcase/issues/3133))
+* Packaging system apps on Nobara Linux no longer fails when locating the generated RPM package. ([#3149](https://github.com/beeware/briefcase/issues/3149))
+* The device selection list for iOS is now able to handle Xcode providing multiple runtimes for the same iOS version. Previously, Briefcase would either return all simulators *except* the iPhone Duo, or *only* the iPhone Duo simulator, depending on the order that Xcode reported the available iOS runtimes. ([#3150](https://github.com/beeware/briefcase/issues/3150))
+* If a macOS or iOS project *doesn't* define an explicit `min_os_version`, Briefcase will now enforce the minimum version applied by the app template. ([#3152](https://github.com/beeware/briefcase/issues/3152))
+* If there is only one iOS simulator or Android emulator and the user explicitly requests device selection with `-d`, the single simulator or emulator is no longer automatically selected. ([#3155](https://github.com/beeware/briefcase/issues/3155))
+* The mechanism used to create DMGs on macOS was modified to support macOS 27. ([#3156](https://github.com/beeware/briefcase/issues/3156))
+* On Windows, the stub app now correctly identifies and removes log files that are more than a week old when the app binary starts. ([#3177](https://github.com/beeware/briefcase/issues/3177))
+
+### Backward Incompatible Changes
+
+* The `author` and `author_email` settings are deprecated in favor of a PEP 621-style `authors` setting. Using the older settings will generate a warning. ([#1235](https://github.com/beeware/briefcase/issues/1235))
+* Apps should no longer rely on `sys.executable` as a pointer to the application binary. When bundled with Briefcase, `sys.executable` will contain the path to a valid Python interpreter if `allow_subprocesses` is set to `true`, or an empty string otherwise. If you need a pointer to the application binary, use `sys.orig_argv[0]`. ([#3078](https://github.com/beeware/briefcase/issues/3078))
+* The default Android device is now a generic "small phone", rather than a Google Pixel using a Pixel 7 Pro skin. The new default "small phone" device has a different display size and density from the previous default, so any behavior dependent on the size of the default device (such as tests expecting a specific screen size) will need to be updated. ([#3125](https://github.com/beeware/briefcase/issues/3125))
+* New macOS projects no longer explicitly set `universal_build`, and `std-nslog` is no longer added as a requirement when using Python 3.14 or newer. ([#3133](https://github.com/beeware/briefcase/issues/3133))
+* New PySide6 projects now require macOS 14 (Sonoma) or newer. ([#3147](https://github.com/beeware/briefcase/issues/3147))
+* Briefcase no longer actively tests macOS operation on Intel hardware. Briefcase should continue to work on older Intel Macs; support will be maintained on a best-effort basis. ([#3147](https://github.com/beeware/briefcase/issues/3147))
+* Conda-based projects now require the use of `conda` 26.10 or newer. ([#3154](https://github.com/beeware/briefcase/issues/3154))
+* Briefcase no longer adds default Gradle dependencies to an Android app that doesn't define `build_gradle_dependencies`. The only default dependencies are now the ones provided by the app template. ([#3168](https://github.com/beeware/briefcase/issues/3168))
+
+### Documentation
+
+* The SSL certificate and proxy environment variables honored by HTTP downloads are now documented. ([#3113](https://github.com/beeware/briefcase/issues/3113))
+
+### Misc
+
+* [#2621](https://github.com/beeware/briefcase/issues/2621), [#2709](https://github.com/beeware/briefcase/issues/2709), [#2737](https://github.com/beeware/briefcase/issues/2737), [#3093](https://github.com/beeware/briefcase/issues/3093), [#3094](https://github.com/beeware/briefcase/issues/3094), [#3095](https://github.com/beeware/briefcase/issues/3095), [#3096](https://github.com/beeware/briefcase/issues/3096), [#3097](https://github.com/beeware/briefcase/issues/3097), [#3101](https://github.com/beeware/briefcase/issues/3101), [#3102](https://github.com/beeware/briefcase/issues/3102), [#3103](https://github.com/beeware/briefcase/issues/3103), [#3104](https://github.com/beeware/briefcase/issues/3104), [#3105](https://github.com/beeware/briefcase/issues/3105), [#3106](https://github.com/beeware/briefcase/issues/3106), [#3107](https://github.com/beeware/briefcase/issues/3107), [#3116](https://github.com/beeware/briefcase/issues/3116), [#3117](https://github.com/beeware/briefcase/issues/3117), [#3118](https://github.com/beeware/briefcase/issues/3118), [#3119](https://github.com/beeware/briefcase/issues/3119), [#3120](https://github.com/beeware/briefcase/issues/3120), [#3121](https://github.com/beeware/briefcase/issues/3121), [#3122](https://github.com/beeware/briefcase/issues/3122), [#3123](https://github.com/beeware/briefcase/issues/3123), [#3124](https://github.com/beeware/briefcase/issues/3124), [#3137](https://github.com/beeware/briefcase/issues/3137), [#3138](https://github.com/beeware/briefcase/issues/3138), [#3139](https://github.com/beeware/briefcase/issues/3139), [#3140](https://github.com/beeware/briefcase/issues/3140), [#3141](https://github.com/beeware/briefcase/issues/3141), [#3142](https://github.com/beeware/briefcase/issues/3142), [#3143](https://github.com/beeware/briefcase/issues/3143), [#3153](https://github.com/beeware/briefcase/issues/3153), [#3159](https://github.com/beeware/briefcase/issues/3159), [#3166](https://github.com/beeware/briefcase/issues/3166), [#3171](https://github.com/beeware/briefcase/issues/3171), [#3172](https://github.com/beeware/briefcase/issues/3172), [#3175](https://github.com/beeware/briefcase/issues/3175), [#3176](https://github.com/beeware/briefcase/issues/3176), [#3178](https://github.com/beeware/briefcase/issues/3178)
+
+## 0.4.7 (2026-10-27)
+
+### Bugfixes
+
+* (<nospell>GHSA-j2qc-j92x-qqhj</nospell>) The mechanism used by Briefcase to construct cache filenames has been strengthened to remove the ability for a malicious server to write arbitrary content into a Windows file system. This problem is known to exist in all versions of Briefcase from v0.3.0 to v0.4.6; however, the download hashing added in v0.4.5 makes the bug extremely difficult for an attacker to exploit. Full details can be found in [GitHub Security Advisory <nospell>GHSA-j2qc-j92x-qqhj</nospell>](https://github.com/beeware/briefcase/security/advisories/GHSA-j2qc-j92x-qqhj); a CVE has been requested. ([#3110](https://github.com/beeware/briefcase/issues/3110))
+* The minimum version of `pip` required by Briefcase has been bumped to 26.2.2 to ensure that the [<nospell>eMudhra</nospell> Intermediate CA](https://emudhra.we-have-a-problem.com) is not in use. ([#3111](https://github.com/beeware/briefcase/issues/3111))
+
+## 0.4.6 (2026-10-13)
+
+### Features
+
+* Briefcase will now honor the PEP 621 project name as the Briefcase project name. ([#3011](https://github.com/beeware/briefcase/issues/3011))
+* Newly created Briefcase iOS projects now set the Xcode minimum iOS version to 15.0 (from 13.0). ([#3055](https://github.com/beeware/briefcase/issues/3055))
+* Briefcase now uses the official CPython support packages for iOS when deploying on Python 3.15. ([#3070](https://github.com/beeware/briefcase/issues/3070))
+* Briefcase now uses [`xbuild`](https://pypi.org/project/xbuild) to manage cross-platform iOS virtual environments. ([#3070](https://github.com/beeware/briefcase/issues/3070))
+* Windows MSI installers can now customize the final page of the installer, with custom completion text, an option to launch the app, and links to web pages. ([#3075](https://github.com/beeware/briefcase/issues/3075))
+
+### Bugfixes
+
+* The output of Windows apps is now captured by Briefcase, regardless of whether the app is in test mode or not. ([#2969](https://github.com/beeware/briefcase/issues/2969))
+* Downloads that are already present in the download cache are now re-verified against their expected hash, rather than being trusted unconditionally. This provides protection against cache poisoning as a potential attack vector. ([#3045](https://github.com/beeware/briefcase/issues/3045))
+* A bundle identifier ending in a newline is no longer accepted as valid. ([#3054](https://github.com/beeware/briefcase/issues/3054))
+* A formal name that reduces to a Python keyword, such as `lambda`, no longer produces an app class name that cannot be parsed. ([#3057](https://github.com/beeware/briefcase/issues/3057))
+* Briefcase is now compatible with Xcode 27. This mostly affected iOS device, as Xcode 27 replaces the Simulator with a new "Device Hub" app. ([#3058](https://github.com/beeware/briefcase/issues/3058))
+* Linux Flatpak apps now use `g++` when building in the Flatpak container, rather than trying to use `clang++`. ([#3069](https://github.com/beeware/briefcase/issues/3069))
+
+### Backward Incompatible Changes
+
+* The `project_name` for a project must now be a valid PEP 621 project name. If your existing project name is not a valid PEP 621 project name, a warning will be raised; this will become an error in future. ([#3011](https://github.com/beeware/briefcase/issues/3011))
+* Building Windows projects with the Visual Studio backend now requires the use of Visual Studio 2026, and the MSVC v14.50 build tools. ([#3046](https://github.com/beeware/briefcase/issues/3046))
+* Briefcase now enforces the minimum Xcode version that is required to submit an app to the iOS App Store. This changes in April each year; in April 2026, the minimum version becomes Xcode 26; in April 2027, it will become Xcode 27. ([#3058](https://github.com/beeware/briefcase/issues/3058))
+
+### Misc
+
+* [#3047](https://github.com/beeware/briefcase/issues/3047), [#3048](https://github.com/beeware/briefcase/issues/3048), [#3049](https://github.com/beeware/briefcase/issues/3049), [#3050](https://github.com/beeware/briefcase/issues/3050), [#3051](https://github.com/beeware/briefcase/issues/3051), [#3052](https://github.com/beeware/briefcase/issues/3052), [#3053](https://github.com/beeware/briefcase/issues/3053), [#3056](https://github.com/beeware/briefcase/issues/3056), [#3060](https://github.com/beeware/briefcase/issues/3060), [#3064](https://github.com/beeware/briefcase/issues/3064), [#3065](https://github.com/beeware/briefcase/issues/3065), [#3066](https://github.com/beeware/briefcase/issues/3066), [#3067](https://github.com/beeware/briefcase/issues/3067), [#3068](https://github.com/beeware/briefcase/issues/3068), [#3072](https://github.com/beeware/briefcase/issues/3072), [#3073](https://github.com/beeware/briefcase/issues/3073), [#3074](https://github.com/beeware/briefcase/issues/3074), [#3079](https://github.com/beeware/briefcase/issues/3079), [#3080](https://github.com/beeware/briefcase/issues/3080), [#3081](https://github.com/beeware/briefcase/issues/3081), [#3082](https://github.com/beeware/briefcase/issues/3082), [#3083](https://github.com/beeware/briefcase/issues/3083), [#3084](https://github.com/beeware/briefcase/issues/3084), [#3085](https://github.com/beeware/briefcase/issues/3085), [#3087](https://github.com/beeware/briefcase/issues/3087), [#3088](https://github.com/beeware/briefcase/issues/3088)
+
+## 0.4.5 (2026-09-08)
+
+### Features
+
+* Windows and macOS apps can now use `conda` to manage their Python environments. ([#596](https://github.com/beeware/briefcase/issues/596))
+* Windows, macOS, iOS and Linux System apps can now use `uv` to manage their Python environments. ([#2231](https://github.com/beeware/briefcase/issues/2231))
+* Linux system packages (`.deb`, `.rpm` and `.pkg.tar.zst`) can now be signed with a GPG signing identity, using the `--identity` option to `briefcase package`. Signing is not currently supported when building with Docker. ([#2396](https://github.com/beeware/briefcase/issues/2396))
+* MSI installers can now provide the option to create a desktop shortcut using the [`create_desktop_shortcut`][] option. ([#2914](https://github.com/beeware/briefcase/issues/2914))
+* You can now set the `BRIEFCASE_ALLOW_EMULATION` environment variable to allow Briefcase to run when using an x86_64 Python executable on ARM64 hardware. ([#2957](https://github.com/beeware/briefcase/issues/2957))
+* Apps now use an isolated environment when installing requirements. This removes a source of error where the environment running Briefcase could have an impact the packages installed into a standalone app. ([#2967](https://github.com/beeware/briefcase/issues/2967))
+* Downloads of pinned third-party tools (such as the Java JDK, and the Android SDK command-line tools) and binary artefacts used by Briefcase (such as the support packages and stub binaries) can now be verified against a known-good hash, so corrupted or tampered downloads will be identified. ([#2980](https://github.com/beeware/briefcase/issues/2980))
+* Templates cloned by Briefcase are now verified against a known-good commit hash, protecting against a tampered or unexpectedly moved template branch tag. User specified templates (or template branch configurations) can provide a hash for verification purposes. ([#2981](https://github.com/beeware/briefcase/issues/2981))
+* Windows MSI install and uninstall options can now be limited to current-user or all-user installs. ([#2986](https://github.com/beeware/briefcase/issues/2986))
+* `briefcase run iOS` now automatically selects a recent "entry level" iPhone simulator (e.g., an iPhone SE, or iPhone 16e) on the most recent available iOS version if `-d`/`--device` isn't provided. Use `-d auto` to request this behavior explicitly, or `-d` with no value to see the full list of available simulators as before. ([#3031](https://github.com/beeware/briefcase/issues/3031))
+* `briefcase run android` now automatically selects a default Android emulator, creating an emulator if no default exists. Use `-d auto` to request this behavior explicitly, or `-d` with no value to see the full list of available simulators as before. ([#3031](https://github.com/beeware/briefcase/issues/3031))
+* Support for Python 3.15 was added. ([#3035](https://github.com/beeware/briefcase/issues/3035))
+* Templates are now able to identify if they have been generated by a 32-bit Python build. This may be useful on older and low-power Linux hardware. ([#3043](https://github.com/beeware/briefcase/issues/3043))
+
+### Bugfixes
+
+* Installing an APK now gives a specific, actionable error message when installation fails due to the existing app being signed with a different key, or because a newer version is already installed on the device. ([#1362](https://github.com/beeware/briefcase/issues/1362))
+* Windows apps packaged as ZIP bundles are now safe from the "Mark of the Web". ([#1890](https://github.com/beeware/briefcase/issues/1890))
+* When a non-streamed subprocess call fails, any output captured on the exception is now written to the log. ([#1918](https://github.com/beeware/briefcase/issues/1918))
+* New PySide6 projects now include an optional Flatpak module snippet for the Kerberos libraries required by `QtWebEngineWidgets`. ([#2182](https://github.com/beeware/briefcase/issues/2182))
+* When the Briefcase stub binary starts the Python interpreter, default Python signal handlers are now correctly installed. This means Briefcase-packaged apps will no longer terminate when sent a `SIGPIPE`, `SIGXFZ` or `SIGXFSZ` signal (matching the default behavior of a Python interpreter). ([#3013](https://github.com/beeware/briefcase/issues/3013))
+* Projects created by the new project wizard no longer generate an empty `resources` folder. ([#3015](https://github.com/beeware/briefcase/issues/3015))
+* The project wizard now generates a valid SPDX identifier for a project with a "Proprietary" or "Other" license. ([#3016](https://github.com/beeware/briefcase/issues/3016))
+* The end-of-app life cycle for a macOS and iOS application now guarantees that the embedded Python interpreter is not finalized before Objective C code has had a chance to auto-release any objects that might be under management. This could lead to segmentation faults on application exit, especially when an Objective C object was orphaned and in a cyclical reference with a Python object. ([#3026](https://github.com/beeware/briefcase/issues/3026))
+* Windows MSI installers now uses "(App name) Installation" as the title for all pages of the installation wizard, and "(App name) Uninstallation" as the title for all pages of the uninstallation wizard. ([#3027](https://github.com/beeware/briefcase/issues/3027))
+
+### Backward Incompatible Changes
+
+* Windows apps now enforce the use of binary artefacts when installing Python dependencies. If you have a dependency that is only available as a source tarball, ask the upstream maintainer to publish a wheel on PyPI; alternatively, you can build a wheel locally (using `pip wheel`), and then add the directory that contains the wheel to your requirements using `requirement_installer_args`. ([#2967](https://github.com/beeware/briefcase/issues/2967))
+* Built-in support for PyGame has been removed. PyGame CE is still supported through the Briefcase plugin provided by the PyGame CE project. ([#3029](https://github.com/beeware/briefcase/issues/3029))
+* Python 3.10 is no longer supported. ([#3035](https://github.com/beeware/briefcase/issues/3035))
+
+### Documentation
+
+* Requirements for iOS icon formats have been clarified. ([#2942](https://github.com/beeware/briefcase/issues/2942))
+
+### Misc
+
+* [#2382](https://github.com/beeware/briefcase/issues/2382), [#2383](https://github.com/beeware/briefcase/issues/2383), [#2728](https://github.com/beeware/briefcase/issues/2728), [#2884](https://github.com/beeware/briefcase/issues/2884), [#2929](https://github.com/beeware/briefcase/issues/2929), [#2943](https://github.com/beeware/briefcase/issues/2943), [#2930](https://github.com/beeware/briefcase/issues/2930), [#2931](https://github.com/beeware/briefcase/issues/2931), [#2937](https://github.com/beeware/briefcase/issues/2937), [#2944](https://github.com/beeware/briefcase/issues/2944), [#2945](https://github.com/beeware/briefcase/issues/2945), [#2946](https://github.com/beeware/briefcase/issues/2946), [#2947](https://github.com/beeware/briefcase/issues/2947), [#2948](https://github.com/beeware/briefcase/issues/2948), [#2956](https://github.com/beeware/briefcase/issues/2956), [#2958](https://github.com/beeware/briefcase/issues/2958), [#2960](https://github.com/beeware/briefcase/issues/2960), [#2961](https://github.com/beeware/briefcase/issues/2961), [#2962](https://github.com/beeware/briefcase/issues/2962), [#2964](https://github.com/beeware/briefcase/issues/2964), [#2965](https://github.com/beeware/briefcase/issues/2965), [#2969](https://github.com/beeware/briefcase/issues/2969), [#2971](https://github.com/beeware/briefcase/issues/2971), [#2974](https://github.com/beeware/briefcase/issues/2974), [#2975](https://github.com/beeware/briefcase/issues/2975), [#2976](https://github.com/beeware/briefcase/issues/2976), [#2977](https://github.com/beeware/briefcase/issues/2977), [#2978](https://github.com/beeware/briefcase/issues/2978), [#2983](https://github.com/beeware/briefcase/issues/2983), [#2989](https://github.com/beeware/briefcase/issues/2989), [#2990](https://github.com/beeware/briefcase/issues/2990), [#2991](https://github.com/beeware/briefcase/issues/2991), [#2992](https://github.com/beeware/briefcase/issues/2992), [#2993](https://github.com/beeware/briefcase/issues/2993), [#2994](https://github.com/beeware/briefcase/issues/2994), [#2995](https://github.com/beeware/briefcase/issues/2995), [#2996](https://github.com/beeware/briefcase/issues/2996), [#2997](https://github.com/beeware/briefcase/issues/2997), [#2998](https://github.com/beeware/briefcase/issues/2998), [#3002](https://github.com/beeware/briefcase/issues/3002), [#3004](https://github.com/beeware/briefcase/issues/3004), [#3005](https://github.com/beeware/briefcase/issues/3005), [#3006](https://github.com/beeware/briefcase/issues/3006), [#3007](https://github.com/beeware/briefcase/issues/3007), [#3008](https://github.com/beeware/briefcase/issues/3008), [#3009](https://github.com/beeware/briefcase/issues/3009), [#3010](https://github.com/beeware/briefcase/issues/3010), [#3017](https://github.com/beeware/briefcase/issues/3017), [#3018](https://github.com/beeware/briefcase/issues/3018), [#3019](https://github.com/beeware/briefcase/issues/3019), [#3023](https://github.com/beeware/briefcase/issues/3023), [#3024](https://github.com/beeware/briefcase/issues/3024), [#3025](https://github.com/beeware/briefcase/issues/3025), [#3038](https://github.com/beeware/briefcase/issues/3038), [#3039](https://github.com/beeware/briefcase/issues/3039), [#3040](https://github.com/beeware/briefcase/issues/3040), [#3041](https://github.com/beeware/briefcase/issues/3041), [#3044](https://github.com/beeware/briefcase/issues/3044)
+
+## 0.4.4 (2026-07-08)
+
+### Bugfixes
+
+* The Toga bootstrap now enforces a dependency on `libgirepository 2.0`. This is required by changes introduced in Toga 0.5.5. ([#2919](https://github.com/beeware/briefcase/issues/2919))
+
+### Backward Incompatible Changes
+
+* The Toga app generated by Briefcase is no longer compatible with Debian 12 or Ubuntu 22.04. ([#2919](https://github.com/beeware/briefcase/issues/2919))
+
+### Misc
+
+* [#2920](https://github.com/beeware/briefcase/issues/2920), [#2921](https://github.com/beeware/briefcase/issues/2921), [#2922](https://github.com/beeware/briefcase/issues/2922), [#2923](https://github.com/beeware/briefcase/issues/2923), [#2924](https://github.com/beeware/briefcase/issues/2924), [#2925](https://github.com/beeware/briefcase/issues/2925), [#2926](https://github.com/beeware/briefcase/issues/2926)
+
+## 0.4.3 (2026-07-02)
+
+### Features
+
+* Linux system packages can now define a custom man page by setting `man_page` in `pyproject.toml`. ([#2545](https://github.com/beeware/briefcase/issues/2545))
+* macOS PKG installers can now include additional installer resources, configured with the `installer_resources` setting. ([#2561](https://github.com/beeware/briefcase/issues/2561))
+* MSI post-install and pre-uninstall scripts can now identify if they are running unattended. ([#2781](https://github.com/beeware/briefcase/issues/2781))
+* MSI installers now provide the user the ability to check disk space requirements prior to install. ([#2783](https://github.com/beeware/briefcase/issues/2783))
+* Windows MSIs with a post-install or pre-uninstall script will no longer display a console window when running in quiet mode. Script output will be captured by the installer log. ([#2789](https://github.com/beeware/briefcase/issues/2789))
+* The minimum supported Windows build number can now be specified using the `min_os_version` option. ([#2855](https://github.com/beeware/briefcase/issues/2855))
+* When a selection prompt provides a single option, it is now automatically selected as the default. ([#2856](https://github.com/beeware/briefcase/issues/2856))
+* MSI installers will now check that the app is not running or has open files before uninstalling. ([#2862](https://github.com/beeware/briefcase/issues/2862))
+* macOS PKG installers can now run a post-install script, configured with the `post_install_script` setting. ([#2865](https://github.com/beeware/briefcase/issues/2865))
+* macOS notarization state is now persisted automatically during briefcase package. If notarization is interrupted, rerunning the same package command will detect the interrupted notarization and resume it without requiring the `--resume` flag. ([#2883](https://github.com/beeware/briefcase/issues/2883))
+* The macOS notarization auto-resume workflow now allows for resuming notarization with only the distribution artefact - usually the contents of the `dist` directory. ([#2887](https://github.com/beeware/briefcase/issues/2887))
+* The macOS `package` command now accepts a `--no-wait` option that will submit an app for notarization without waiting for the notarization to complete. The submission can be finalized later by re-running `briefcase package`. ([#2888](https://github.com/beeware/briefcase/issues/2888))
+
+### Bugfixes
+
+* Briefcase now rejects project paths that contain commas or invisible left-to-right marks before project generation starts. ([#2580](https://github.com/beeware/briefcase/issues/2580))
+* Bundle identifiers with 2 parts are no longer rejected by the validation process. ([#2824](https://github.com/beeware/briefcase/issues/2824))
+* Briefcase now warns when an app's `description` is longer than 80 characters, as overly long descriptions can be truncated by some packaging formats (such as Windows MSI shortcut icons). ([#2864](https://github.com/beeware/briefcase/issues/2864))
+* Briefcase is now able to display application logs when running apps under macOS 26. If you are experiencing this problem, you will also need to either (a) upgrade `std-nslog` to 2.0.0+, or target your application at Python 3.14 (or newer). ([#2877](https://github.com/beeware/briefcase/issues/2877))
+* If a Linux Flatpak project specifies the use of a base image, Briefcase now verifies that base is installed and available. ([#2905](https://github.com/beeware/briefcase/issues/2905))
+
+### Documentation
+
+* The Windows code signing guide now describes how to generate a self-signed certificate for testing. ([#2899](https://github.com/beeware/briefcase/issues/2899))
+
+### Misc
+
+* [#2127](https://github.com/beeware/briefcase/issues/2127), [#2559](https://github.com/beeware/briefcase/issues/2559), [#2820](https://github.com/beeware/briefcase/issues/2820), [#2821](https://github.com/beeware/briefcase/issues/2821), [#2822](https://github.com/beeware/briefcase/issues/2822), [#2823](https://github.com/beeware/briefcase/issues/2823), [#2826](https://github.com/beeware/briefcase/issues/2826), [#2827](https://github.com/beeware/briefcase/issues/2827), [#2829](https://github.com/beeware/briefcase/issues/2829), [#2830](https://github.com/beeware/briefcase/issues/2830), [#2837](https://github.com/beeware/briefcase/issues/2837), [#2845](https://github.com/beeware/briefcase/issues/2845), [#2849](https://github.com/beeware/briefcase/issues/2849), [#2850](https://github.com/beeware/briefcase/issues/2850), [#2851](https://github.com/beeware/briefcase/issues/2851), [#2852](https://github.com/beeware/briefcase/issues/2852), [#2854](https://github.com/beeware/briefcase/issues/2854), [#2857](https://github.com/beeware/briefcase/issues/2857), [#2858](https://github.com/beeware/briefcase/issues/2858), [#2859](https://github.com/beeware/briefcase/issues/2859), [#2860](https://github.com/beeware/briefcase/issues/2860), [#2866](https://github.com/beeware/briefcase/issues/2866), [#2872](https://github.com/beeware/briefcase/issues/2872), [#2874](https://github.com/beeware/briefcase/issues/2874), [#2875](https://github.com/beeware/briefcase/issues/2875), [#2876](https://github.com/beeware/briefcase/issues/2876), [#2879](https://github.com/beeware/briefcase/issues/2879), [#2880](https://github.com/beeware/briefcase/issues/2880), [#2881](https://github.com/beeware/briefcase/issues/2881), [#2882](https://github.com/beeware/briefcase/issues/2882), [#2885](https://github.com/beeware/briefcase/issues/2885), [#2892](https://github.com/beeware/briefcase/issues/2892), [#2893](https://github.com/beeware/briefcase/issues/2893), [#2894](https://github.com/beeware/briefcase/issues/2894), [#2895](https://github.com/beeware/briefcase/issues/2895), [#2896](https://github.com/beeware/briefcase/issues/2896), [#2897](https://github.com/beeware/briefcase/issues/2897), [#2898](https://github.com/beeware/briefcase/issues/2898), [#2902](https://github.com/beeware/briefcase/issues/2902), [#2904](https://github.com/beeware/briefcase/issues/2904), [#2906](https://github.com/beeware/briefcase/issues/2906), [#2907](https://github.com/beeware/briefcase/issues/2907), [#2908](https://github.com/beeware/briefcase/issues/2908), [#2909](https://github.com/beeware/briefcase/issues/2909), [#2910](https://github.com/beeware/briefcase/issues/2910), [#2911](https://github.com/beeware/briefcase/issues/2911), [#2912](https://github.com/beeware/briefcase/issues/2912), [#2913](https://github.com/beeware/briefcase/issues/2913), [#2916](https://github.com/beeware/briefcase/issues/2916)
+
+## 0.4.2 (2026-05-06)
+
+### Features
+
+* Dynamic PEP 621 metadata in `pyproject.toml` will now be resolved by invoking the PEP 517 `[build-system]` interface. ([#474](https://github.com/beeware/briefcase/issues/474))
+* Briefcase can now build Windows apps and installers for ARM64 devices. ([#1887](https://github.com/beeware/briefcase/issues/1887))
+* License metadata in `pyproject.toml` is now parsed and validated using PEP 639 format (i.e., `license = "<SPDX expression>"` and `license-files = [...]`). ([#2146](https://github.com/beeware/briefcase/issues/2146))
+* The new project wizard now provides more detailed information about community bootstraps that are available. ([#2342](https://github.com/beeware/briefcase/issues/2342))
+* Error messages for macOS and iOS wheel compatibility now include the Python version. ([#2658](https://github.com/beeware/briefcase/issues/2658))
+* Android apps can now specify the ABIs that they target. ([#2723](https://github.com/beeware/briefcase/issues/2723))
+* The Briefcase repository now has an `AGENTS.md` file and [Spec Kit](https://github.github.com/spec-kit/) constitution to provide assistance for Generative AI tools. ([#2733](https://github.com/beeware/briefcase/issues/2733))
+* MIME type definitions on document types are now validated as part of the validation of a configuration. ([#2738](https://github.com/beeware/briefcase/issues/2738))
+* Windows MSI installers can now customize the background image used on the first page of the installer, and the banner image used on all subsequent pages of the installer. ([#2782](https://github.com/beeware/briefcase/issues/2782))
+* It is now possible to create a "skinless" Android emulator by specifying a device type, but no skin, as part of a device specification. ([#2788](https://github.com/beeware/briefcase/issues/2788))
+* Windows MSI installers can now verify the availability of .NET runtimes as a pre-condition for installation. ([#2804](https://github.com/beeware/briefcase/issues/2804))
+* When an app fails to run or returns an error, the status code is now reported in the console. ([#2806](https://github.com/beeware/briefcase/issues/2806))
+
+### Bugfixes
+
+* (CVE-2026-33430) When a Windows MSI is installed for All Users, the installation folder no longer inherits the permissions of the parent folder. The fix for this issue has been backported to the templates for Briefcase v0.4.1, v0.4.0 and v0.3.26. ([#2759](https://github.com/beeware/briefcase/issues/2759))
+* Briefcase has been made more resilient to permission errors when renaming recently created directories on Windows. ([#1780](https://github.com/beeware/briefcase/issues/1780))
+* Android system image verification now uses `sdkmanager --list_installed` to confirm the image is fully installed, rather than only checking if the directory exists. If the image is not installed, it will be downloaded automatically. ([#1895](https://github.com/beeware/briefcase/issues/1895))
+* MSI pre/post install scripts now run with elevated privileges when installed for "All Users". ([#2722](https://github.com/beeware/briefcase/issues/2722))
+* Briefcase will now prevent the user from using an x86_64 Python interpreter on an Apple Silicon machine. ([#2736](https://github.com/beeware/briefcase/issues/2736))
+* On macOS, any wheel that doesn't contain a tag ending `-any` will now be identified as binary content that requires a merge. Previously, the `Root-Is-Purelib` wheel metadata was used to determine if a package was "pure"; this flag has proven to be unreliable under some circumstances. ([#2753](https://github.com/beeware/briefcase/issues/2753))
+* Version number validation has been improved. Dynamic version number specifications (e.g., `{attr: ...}`) that have been historically permitted by tools like `setuptools` are now rejected with a more helpful error message. ([#2765](https://github.com/beeware/briefcase/issues/2765))
+
+### Backward Incompatible Changes
+
+* Apps now require a valid PEP 639 license configuration. Apps in legacy formats — PEP 621 `license.file`, `license.text`, and bare free-text strings — are automatically coerced to PEP 639 format on a best-effort basis, with warnings raised about any automated conversion that has occurred. Apps with no license definition can still be built, but a placeholder license file and a `LicenseRef-UnknownLicense` license expression will be used. ([#2146](https://github.com/beeware/briefcase/issues/2146))
+* New PySide6 apps now default PySide 6.10. This adds support for Python 3.14, but also enforces a minimum supported macOS version of 13.0 (Ventura). ([#2658](https://github.com/beeware/briefcase/issues/2658))
+
+### Misc
+
+* [#2563](https://github.com/beeware/briefcase/issues/2563), [#2734](https://github.com/beeware/briefcase/issues/2734), [#2739](https://github.com/beeware/briefcase/issues/2739), [#2741](https://github.com/beeware/briefcase/issues/2741), [#2742](https://github.com/beeware/briefcase/issues/2742), [#2743](https://github.com/beeware/briefcase/issues/2743), [#2744](https://github.com/beeware/briefcase/issues/2744), [#2746](https://github.com/beeware/briefcase/issues/2746), [#2747](https://github.com/beeware/briefcase/issues/2747), [#2748](https://github.com/beeware/briefcase/issues/2748), [#2749](https://github.com/beeware/briefcase/issues/2749), [#2750](https://github.com/beeware/briefcase/issues/2750), [#2756](https://github.com/beeware/briefcase/issues/2756), [#2757](https://github.com/beeware/briefcase/issues/2757), [#2761](https://github.com/beeware/briefcase/issues/2761), [#2762](https://github.com/beeware/briefcase/issues/2762), [#2763](https://github.com/beeware/briefcase/issues/2763), [#2764](https://github.com/beeware/briefcase/issues/2764), [#2766](https://github.com/beeware/briefcase/issues/2766), [#2770](https://github.com/beeware/briefcase/issues/2770), [#2771](https://github.com/beeware/briefcase/issues/2771), [#2773](https://github.com/beeware/briefcase/issues/2773), [#2775](https://github.com/beeware/briefcase/issues/2775), [#2776](https://github.com/beeware/briefcase/issues/2776), [#2777](https://github.com/beeware/briefcase/issues/2777), [#2778](https://github.com/beeware/briefcase/issues/2778), [#2779](https://github.com/beeware/briefcase/issues/2779), [#2784](https://github.com/beeware/briefcase/issues/2784), [#2785](https://github.com/beeware/briefcase/issues/2785), [#2786](https://github.com/beeware/briefcase/issues/2786), [#2787](https://github.com/beeware/briefcase/issues/2787), [#2790](https://github.com/beeware/briefcase/issues/2790), [#2791](https://github.com/beeware/briefcase/issues/2791), [#2792](https://github.com/beeware/briefcase/issues/2792), [#2793](https://github.com/beeware/briefcase/issues/2793), [#2794](https://github.com/beeware/briefcase/issues/2794), [#2795](https://github.com/beeware/briefcase/issues/2795), [#2800](https://github.com/beeware/briefcase/issues/2800), [#2801](https://github.com/beeware/briefcase/issues/2801), [#2802](https://github.com/beeware/briefcase/issues/2802), [#2807](https://github.com/beeware/briefcase/issues/2807), [#2812](https://github.com/beeware/briefcase/issues/2812), [#2813](https://github.com/beeware/briefcase/issues/2813), [#2814](https://github.com/beeware/briefcase/issues/2814), [#2816](https://github.com/beeware/briefcase/issues/2816), [#2819](https://github.com/beeware/briefcase/issues/2819)
+
 ## 0.4.1 (2026-03-09)
 
 ### Bugfixes

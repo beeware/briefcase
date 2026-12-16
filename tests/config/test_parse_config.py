@@ -8,7 +8,7 @@ from build import BuildBackendException
 from briefcase.config import parse_config
 from briefcase.console import Console
 from briefcase.exceptions import BriefcaseConfigError
-from tests.utils import create_file
+from tests.utils import PartialMatchString, create_file
 
 
 def test_invalid_toml(tmp_path):
@@ -104,7 +104,7 @@ def test_single_minimal_app(tmp_path):
     }
 
     # No warnings
-    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
 
 
 def test_multiple_minimal_apps(tmp_path):
@@ -151,7 +151,60 @@ def test_multiple_minimal_apps(tmp_path):
     }
 
     # No warnings
-    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
+
+
+def test_default_app(tmp_path):
+    """A project can declare a default app."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        default_app = "second"
+
+        [tool.briefcase.app.first]
+        license="MIT"
+
+        [tool.briefcase.app.second]
+        license="BSD-3-Clause"
+        """,
+    )
+
+    global_options, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="Xcode",
+        console=Mock(),
+    )
+
+    assert global_options["default_app"] == "second"
+    assert apps["first"]["default_app"] == "second"
+    assert apps["second"]["default_app"] == "second"
+
+
+def test_default_app_undefined(tmp_path):
+    """A default app that isn't defined in the project is an error."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        default_app = "third"
+
+        [tool.briefcase.app.first]
+        license="MIT"
+        """,
+    )
+
+    with pytest.raises(
+        BriefcaseConfigError,
+        match="Default app 'third' is not defined",
+    ):
+        parse_config(
+            config_file,
+            platform="macOS",
+            output_format="Xcode",
+            console=Mock(),
+        )
 
 
 def test_platform_override(tmp_path):
@@ -690,7 +743,7 @@ def test_pep_621_merge(tmp_path):
         tmp_path / "pyproject.toml",
         """
         [project]
-        name = "awesome"
+        name = "Awesome.App"
         version = "1.2.3"
         authors = [{name = "Kim Park", email = "kim@example.com"}]
         dependencies = ["numpy"]
@@ -704,7 +757,6 @@ def test_pep_621_merge(tmp_path):
         test = ["pytest"]
 
         [tool.briefcase]
-        project_name = "Awesome app"
         bundle = "com.example"
         license = "MIT"
 
@@ -726,22 +778,22 @@ def test_pep_621_merge(tmp_path):
         """,
     )
 
+    console = Mock()
     _, apps = parse_config(
         config_file,
         platform="macOS",
         output_format="app",
-        console=Mock(),
+        console=console,
     )
 
     awesome = apps["awesome"]
     assert awesome == {
-        "project_name": "Awesome app",
+        "project_name": "awesome-app",
         "bundle": "com.example",
         "version": "1.2.3",
         "license": "MIT",
         "license_files": ["LICENSE"],
-        "author": "Kim Park",
-        "author_email": "kim@example.com",
+        "authors": [{"name": "Kim Park", "email": "kim@example.com"}],
         "url": "https://example.com/awesome",
         "description": "awesome project",
         "requires": ["numpy", "toga-cocoa~=0.3.1", "std-nslog~=1.0.3"],
@@ -752,6 +804,124 @@ def test_pep_621_merge(tmp_path):
         "formal_name": "Awesome Application",
         "long_description": "The application is very awesome",
     }
+    console.warning_banner.assert_not_called()
+
+
+def test_invalid_legacy_project_name_warning(tmp_path):
+    """An invalid legacy project name is accepted with a warning."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "Awesome app!"
+        license = "MIT"
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    console = Mock()
+    global_config, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert global_config["project_name"] == "Awesome app!"
+    assert apps["awesome"]["project_name"] == "Awesome app!"
+    console.warning_banner.assert_called_once_with(
+        "Invalid project name",
+        PartialMatchString("'Awesome app!' is not a valid PEP 621 project name"),
+    )
+
+
+def test_valid_legacy_project_name(tmp_path):
+    """A valid legacy project name is accepted without a warning."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "awesome-app"
+        license = "MIT"
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    console = Mock()
+    global_config, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert global_config["project_name"] == "awesome-app"
+    assert apps["awesome"]["project_name"] == "awesome-app"
+    console.warning_banner.assert_not_called()
+
+
+def test_long_description_warning(tmp_path):
+    """A description longer than the recommended length raises a warning."""
+    long_description = "This is a needlessly long app description " + ("x" * 50)
+    assert len(long_description) > 80
+
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        f"""
+        [tool.briefcase]
+        license = "MIT"
+
+        [tool.briefcase.app.my_app]
+        description = "{long_description}"
+        """,
+    )
+
+    console = Mock()
+    _, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="Xcode",
+        console=console,
+    )
+
+    # The description is preserved as-is...
+    assert apps["my_app"]["description"] == long_description
+    # ...but the user is warned that it's too long.
+    console.warning_banner.assert_called_once()
+    warning_text = console.warning_banner.call_args[0][1]
+    assert "my_app" in warning_text
+    assert str(len(long_description)) in warning_text
+    assert "long_description" in warning_text
+
+
+def test_short_description_no_warning(tmp_path):
+    """A description at the recommended length doesn't raise a warning."""
+    # A description that is exactly at the limit is acceptable.
+    description = "x" * 80
+    assert len(description) == 80
+
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        f"""
+        [tool.briefcase]
+        license = "MIT"
+
+        [tool.briefcase.app.my_app]
+        description = "{description}"
+        """,
+    )
+
+    console = Mock()
+    parse_config(
+        config_file,
+        platform="macOS",
+        output_format="Xcode",
+        console=console,
+    )
+
+    console.warning_banner.assert_not_called()
 
 
 def test_license_pep621_table_with_files_is_error(tmp_path):
@@ -828,7 +998,7 @@ def test_license_pep639_empty_list(tmp_path):
 
     assert apps["my_app"]["license"] == "MIT"
     assert apps["my_app"]["license_files"] == []
-    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
 
 
 def test_license_pep639_invalid_spdx_with_files(tmp_path):
@@ -889,7 +1059,7 @@ def test_license_pep639_spdx_without_files(config, tmp_path):
 
     assert apps["my_app"]["license"] == "MIT"
     assert apps["my_app"]["license_files"] == []
-    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
 
 
 def test_license_pep639_missing_file(tmp_path):
@@ -944,7 +1114,7 @@ def test_license_pep639_valid(tmp_path):
 
     assert apps["my_app"]["license"] == "MIT AND BSD-3-Clause"
     assert apps["my_app"]["license_files"] == ["LICENSE", "LICENSE-other"]
-    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
 
 
 def test_license_pep639_normalized(tmp_path):
@@ -972,7 +1142,7 @@ def test_license_pep639_normalized(tmp_path):
 
     assert apps["my_app"]["license"] == "MIT"
     assert apps["my_app"]["license_files"] == ["LICENSE"]
-    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1016,8 +1186,8 @@ def test_license_pep621_text_spdx(config, tmp_path):
     assert not license_text_file.exists()
 
     # One warning hinting an identified license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses PEP 621 `license.text` format" in warning_text
     assert "may not be correct, and should be verified." not in warning_text
     assert "LicenseRef-UnknownLicense" not in warning_text
@@ -1052,8 +1222,8 @@ def test_license_pep621_text_non_spdx(tmp_path):
     assert not license_text_file.exists()
 
     # One warning hinting an unknown license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses PEP 621 `license.text` format" in warning_text
     assert "may not be correct, and should be verified." not in warning_text
     assert "LicenseRef-UnknownLicense" in warning_text
@@ -1092,8 +1262,8 @@ def test_license_pep621_text_non_spdx_multiline(tmp_path):
     )
 
     # One warning hinting an unknown license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses PEP 621 `license.text` format" in warning_text
     assert "may not be correct, and should be verified." in warning_text
     assert "LicenseRef-UnknownLicense" in warning_text
@@ -1163,8 +1333,8 @@ of this software and associated documentation files (the "Software"), ...
     assert apps["my_app"]["license_files"] == ["LICENSE"]
 
     # One warning hinting a known license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses PEP 621 `license.file` format" in warning_text
     assert "may not be correct, and should be verified." not in warning_text
     assert "LicenseRef-UnknownLicense" not in warning_text
@@ -1198,8 +1368,8 @@ def test_license_pep621_file_unknown_spdx(tmp_path):
     assert apps["my_app"]["license_files"] == ["LICENSE"]
 
     # One warning hinting an unknown license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses PEP 621 `license.file` format" in warning_text
     assert "may not be correct, and should be verified." not in warning_text
     assert "LicenseRef-UnknownLicense" in warning_text
@@ -1286,8 +1456,8 @@ def test_license_text_spdx(config, tmp_path):
     assert not license_text_file.exists()
 
     # One warning hinting a known license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses pre-PEP 621 `license` format" in warning_text
     assert "may not be correct, and should be verified." not in warning_text
     assert "LicenseRef-UnknownLicense" not in warning_text
@@ -1306,7 +1476,7 @@ def test_license_text_non_spdx(tmp_path):
         license = "You can use it while standing on one foot"
 
         [tool.briefcase]
-        project_name = "Awesome app"
+        project_name = "awesome-app"
         bundle = "com.example"
 
         [tool.briefcase.app.my_app]
@@ -1330,8 +1500,8 @@ def test_license_text_non_spdx(tmp_path):
     assert not license_text_file.exists()
 
     # One warning hinting an unknown license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses pre-PEP 621 `license` format" in warning_text
     assert "may not be correct, and should be verified." not in warning_text
     assert "LicenseRef-UnknownLicense" in warning_text
@@ -1350,7 +1520,7 @@ def test_license_text_non_spdx_multiline(tmp_path):
         license = "You can use it\\nwhile standing on one foot"
 
         [tool.briefcase]
-        project_name = "Awesome app"
+        project_name = "awesome-app"
         bundle = "com.example"
 
         [tool.briefcase.app.my_app]
@@ -1378,8 +1548,8 @@ def test_license_text_non_spdx_multiline(tmp_path):
     )
 
     # One warning hinting an unknown license
-    console.warning.assert_called_once()
-    warning_text = console.warning.call_args[0][0]
+    console.warning_banner.assert_called_once()
+    warning_text = "\n".join(console.warning_banner.call_args[0])
     assert "uses pre-PEP 621 `license` format" in warning_text
     assert "may not be correct, and should be verified." in warning_text
     assert "LicenseRef-UnknownLicense" in warning_text
@@ -1448,6 +1618,7 @@ def test_pep621_empty_dynamic(monkeypatch, tmp_path):
     assert awesome == {
         "app_name": "awesome",
         "bundle": "com.example",
+        "project_name": "awesome",
         "version": "1.2.3",
         "license": "EUPL-1.2",
         "license_files": [],
@@ -1515,13 +1686,16 @@ def test_pep621_dynamic(monkeypatch, tmp_path):
     awesome = apps["awesome"]
     assert awesome == {
         "app_name": "awesome",
-        "author": "Kim Park",
-        "author_email": "kim@example.com",
+        "authors": [
+            {"name": "Kim Park", "email": "kim@example.com"},
+            {"name": "John Doe", "email": "john@example.org"},
+        ],
         "bundle": "com.example",
         "description": "The application is very awesome",
         "formal_name": "Awesome Application",
         "license": "GPL-3.0",
         "license_files": [],
+        "project_name": "awesome",
         "requires": ["toga>=0.5.3"],
         "url": "https://example.com/",
         "version": "1.2.3",
@@ -1612,3 +1786,110 @@ def test_pep621_backend_error(monkeypatch, tmp_path):
             output_format="app",
             console=Console(),
         )
+
+
+def test_deprecated_author_config(tmp_path):
+    """Using the deprecated author settings raises a warning."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "awesome-app"
+        bundle = "com.example"
+        version = "1.2.3"
+        license = "MIT"
+        author = "Jane Developer"
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    console = Mock()
+    parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    console.warning_banner.assert_called_once_with(
+        "Deprecated author configuration",
+        PartialMatchString("deprecated in favour of"),
+    )
+
+
+def test_deprecated_author_email_config(tmp_path):
+    """The deprecated author_email setting is coerced on its own."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "awesome-app"
+        bundle = "com.example"
+        version = "1.2.3"
+        license = "MIT"
+        author_email = "jane@example.com"
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    console = Mock()
+    global_config, _ = parse_config(
+        config_file, platform="macOS", output_format="app", console=console
+    )
+
+    assert global_config["authors"] == [{"email": "jane@example.com"}]
+    assert "author_email" not in global_config
+    console.warning_banner.assert_called_once_with(
+        "Deprecated author configuration",
+        PartialMatchString('{email = "jane@example.com"},'),
+    )
+
+
+def test_deprecated_author_with_explicit_authors(tmp_path):
+    """Defining both authors and a deprecated author setting is an error."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "awesome-app"
+        bundle = "com.example"
+        version = "1.2.3"
+        license = "MIT"
+        author = "Grace Hopper"
+        authors = [{name = "Jane Developer", email = "jane@example.com"}]
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    with pytest.raises(
+        BriefcaseConfigError,
+        match=r"The configuration defines both `authors` and the deprecated",
+    ):
+        parse_config(config_file, platform="macOS", output_format="app", console=Mock())
+
+
+def test_deprecated_author_email_with_explicit_authors(tmp_path):
+    """Defining both authors and a deprecated author_email setting is an error."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "awesome-app"
+        bundle = "com.example"
+        version = "1.2.3"
+        license = "MIT"
+        author_email = "grace@hopper.org"
+        authors = [{name = "Jane Developer", email = "jane@example.com"}]
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    with pytest.raises(
+        BriefcaseConfigError,
+        match=r"The configuration defines both `authors` and the deprecated",
+    ):
+        parse_config(config_file, platform="macOS", output_format="app", console=Mock())

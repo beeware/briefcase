@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-import sys
+import tomllib
 from functools import cached_property, partial
 from pathlib import Path
 from shutil import copy2, copytree
@@ -10,17 +10,12 @@ from urllib.parse import urlparse
 
 from packaging.utils import canonicalize_name
 
+from briefcase.bootstraps import EmptyBootstrap
+from briefcase.config import APP_NAME_SPEC, make_class_name, validate_url
+from briefcase.exceptions import BriefcaseCommandError
+
 from ..config import get_license_from_text, is_valid_app_name
 from .new import LICENSE_OPTIONS, NewCommand, parse_project_overrides
-
-if sys.version_info >= (3, 11):  # pragma: no-cover-if-lt-py311
-    import tomllib
-else:  # pragma: no-cover-if-gte-py311
-    import tomli as tomllib
-
-from briefcase.bootstraps import EmptyBootstrap
-from briefcase.config import make_class_name, validate_url
-from briefcase.exceptions import BriefcaseCommandError
 
 
 class ConvertCommand(NewCommand):
@@ -108,31 +103,40 @@ class ConvertCommand(NewCommand):
         """
         intro = (
             "We need a name that can serve as a machine-readable Python package name "
-            "for your application. This name must be PEP508-compliant - that means the "
-            "name may only contain letters, numbers, hyphens and underscores; it can't "
-            "contain spaces or punctuation, and it can't start with a hyphen or "
-            "underscore."
+            f"for your application. {APP_NAME_SPEC}"
         )
 
         default = "hello-world"
-        if (
-            "name" in self.pep621_data
-            and is_valid_app_name(self.pep621_data["name"])
-            and override_value is None
-        ):
-            app_name = canonicalize_name(self.pep621_data["name"])
+
+        pep621_name = self.pep621_data.get("name")
+        if pep621_name and is_valid_app_name(pep621_name) and override_value is None:
+            # PEP621 name is usable as-is (e.g., "foobar", "foo-bar")
             self.console.divider(title="App name")
             self.console.prompt()
             self.console.prompt(
-                f"Using value from PEP621 formatted pyproject.toml {app_name!r}"
+                f"Using value from PEP621 formatted pyproject.toml {pep621_name!r}"
             )
-            return app_name
-
-        if is_valid_app_name(self.base_path.name):  # Directory name is normalised
-            default = canonicalize_name(self.base_path.name)
+            return pep621_name
+        elif pep621_name and is_valid_app_name(
+            canonicalized_name := canonicalize_name(pep621_name)
+        ):
+            # Canonicalized PEP621 name is valid
+            # (e.g., "test.name" -> "test-name", "test-app_name" -> "test-app-name")
+            intro += (
+                "\n\nBased on the project name from your PEP621 formatted "
+                f"pyproject.toml, we suggest an app name of '{canonicalized_name}', "
+                "but you can use another name if you want."
+            )
+            default = canonicalized_name
+        elif is_valid_app_name(
+            canonicalized_name := canonicalize_name(self.base_path.name)
+        ):
+            # Canonicalized project name isn't valid
+            # Fall back to canonicalized directory name
+            default = canonicalized_name
             intro += (
                 "\n\n"
-                f"Based on your PEP508 formatted directory name, we suggest an "
+                f"Based on your canonicalized directory name, we suggest an "
                 f"app name of '{default}', but you can use another name if you want."
             )
 
@@ -374,8 +378,7 @@ class ConvertCommand(NewCommand):
         )
 
     def input_author(self, override_value: str | None) -> str:
-        """Ask about the author name, using hints from the pyproject.toml file if there
-        are any.
+        """Ask about the author name.
 
         :returns: author name
         """
@@ -384,67 +387,25 @@ class ConvertCommand(NewCommand):
             "This could be your own name, or the name of your company you work for."
         )
 
-        options = [
-            author["name"]
-            for author in self.pep621_data.get("authors", [])
-            if "name" in author
-        ]
-
         default_author = "Jane Developer"
-        if not options or override_value is not None:
-            git_username = self.get_git_config_value("user", "name")
-            if git_username is not None:
-                default_author = git_username
-                intro = (
-                    f"{intro}\n\n"
-                    f"Based on your git configuration,"
-                    f" we believe it could be '{git_username}'."
-                )
-
-            return self.console.text_question(
-                intro=intro,
-                description="Author",
-                default=default_author,
-                override_value=override_value,
-            )
-        elif len(options) > 1:
-            # Add a line with all authors joined: E.g. 'Jane Developer & Joe Developer'
-            # and a line with Other
-            options.append(", ".join(options[:-1]) + f" & {options[-1]}")
-
-        options.append("Other")
-
-        # We want to use text_question if override_value is provided or if the selected
-        # author is "Other". However, since we don't want the selection_question prompt
-        # if an override value is provided, we need to initialise the author variable
-        # here.
-        author = self.console.selection_question(
-            intro=(
+        git_username = self.get_git_config_value("user", "name")
+        if git_username is not None:
+            default_author = git_username
+            intro = (
                 f"{intro}\n\n"
-                "We found these author names in the PEP621 formatted "
-                "'pyproject.toml'. Who do you want to be credited as the author of "
-                "this application?"
-            ),
-            description="Author",
-            options=options,
-            default=options[0],
-            override_value=None,
-        )
-        if author == "Other":
-            author = self.console.text_question(
-                intro=(
-                    "Who do you want to be credited as the author of this application?"
-                ),
-                description="Author",
-                default=default_author,
-                override_value=None,
+                f"Based on your git configuration,"
+                f" we believe it could be '{git_username}'."
             )
 
-        return author
+        return self.console.text_question(
+            intro=intro,
+            description="Author",
+            default=default_author,
+            override_value=override_value,
+        )
 
     def input_email(self, author: str, bundle: str, override_value: str | None) -> str:
-        """Ask about the author email, using hints from the pyproject.toml file if there
-        are any.
+        """Ask about the author email.
 
         :returns: author email
         """
@@ -455,11 +416,6 @@ class ConvertCommand(NewCommand):
         else:
             default = git_email
             default_source = "your git configuration"
-
-        for author_info in self.pep621_data.get("authors", []):
-            if author_info.get("name") == author and author_info.get("email"):
-                default = author_info["email"]
-                default_source = "the selected author name"
 
         intro = (
             "What email address should people use to contact the developers of this "
@@ -478,6 +434,31 @@ class ConvertCommand(NewCommand):
 
         return author_email
 
+    def input_authors(
+        self,
+        bundle: str,
+        project_overrides: dict,
+    ) -> list[dict[str, str]]:
+        """Determine the app's authors, using the PEP 621 authors if there are any.
+
+        :returns: The app's authors.
+        """
+        author_override = project_overrides.pop("author", None)
+        email_override = project_overrides.pop("author_email", None)
+
+        authors = self.pep621_data.get("authors", [])
+        if authors and author_override is None and email_override is None:
+            self.console.divider(title="Authors")
+            self.console.prompt()
+            self.console.prompt(
+                "Using author details from PEP621 formatted pyproject.toml"
+            )
+            return authors
+
+        author = self.input_author(override_value=author_override)
+        author_email = self.input_email(author, bundle, override_value=email_override)
+        return [{"name": author, "email": author_email}]
+
     def get_license_hint(self) -> tuple[str | None, str]:
         """Get hint for project license, either by reading pyproject.toml or the license
         file.
@@ -492,22 +473,22 @@ class ConvertCommand(NewCommand):
         # otherwise check the license file
         if "text" in self.pep621_data.get("license", {}):
             default = get_license_from_text(
-                self.pep621_data["license"]["text"], default="Other"
+                self.pep621_data["license"]["text"], default="LicenseRef-Other"
             )
             default_source = "the PEP621 formatted pyproject.toml"
         elif "file" in self.pep621_data.get("license", {}):
             license_text = (
                 self.base_path / self.pep621_data["license"]["file"]
             ).read_text(encoding="utf-8")
-            default = get_license_from_text(license_text, default="Other")
+            default = get_license_from_text(license_text, default="LicenseRef-Other")
             default_source = "the license file"
         elif (self.base_path / "LICENSE").exists():
             license_text = (self.base_path / "LICENSE").read_text(encoding="utf-8")
-            default = get_license_from_text(license_text, default="Other")
+            default = get_license_from_text(license_text, default="LicenseRef-Other")
             default_source = "the license file"
         elif (self.base_path / "LICENCE").exists():
             license_text = (self.base_path / "LICENCE").read_text(encoding="utf-8")
-            default = get_license_from_text(license_text, default="Other")
+            default = get_license_from_text(license_text, default="LicenseRef-Other")
             default_source = "the license file"
         else:
             return None, intro
@@ -555,17 +536,14 @@ class ConvertCommand(NewCommand):
             module_name, override_value=project_overrides.pop("test_source_dir", None)
         )
         project_name = self.input_project_name(
-            formal_name, override_value=project_overrides.pop("project_name", None)
+            app_name, override_value=project_overrides.pop("project_name", None)
         )
         description = self.input_description(
             override_value=project_overrides.pop("description", None)
         )
         url = self.input_url(app_name, project_overrides.pop("url", None))
         bundle = self.input_bundle(url, app_name, project_overrides.pop("bundle", None))
-        author = self.input_author(override_value=project_overrides.pop("author", None))
-        author_email = self.input_email(
-            author, bundle, override_value=project_overrides.pop("author_email", None)
-        )
+        authors = self.input_authors(bundle, project_overrides)
         project_license = self.input_license(
             override_value=project_overrides.pop("license", None)
         )
@@ -582,8 +560,7 @@ class ConvertCommand(NewCommand):
             "source_dir": source_dir,
             "test_source_dir": test_source_dir,
             "description": description,
-            "author": author,
-            "author_email": author_email,
+            "pep621": {"authors": authors},
             "bundle": bundle,
             "url": url,
             "license": project_license,
@@ -670,6 +647,7 @@ class ConvertCommand(NewCommand):
         tmp_path: Path,
         template: str | None = None,
         template_branch: str | None = None,
+        template_hash: str | None = None,
         project_overrides: dict[str, str] | None = None,
         **options,
     ) -> None:
@@ -680,6 +658,9 @@ class ConvertCommand(NewCommand):
             cookiecutter.
         :param template: The cookiecutter template to use.
         :param template_branch: The git branch that the template should use.
+        :param template_hash: The expected commit hash of the template's resolved
+            branch head. Only meaningful together with `template`/`template_branch`;
+            the default template is always verified without needing this.
         """
         self.console.prompt()
         self.console.prompt("Let's setup an existing project as a Briefcase app!")
@@ -704,12 +685,22 @@ class ConvertCommand(NewCommand):
             prefix=context["app_name"],
         )
 
+        # If a template hash has been provided, use it. Use the command's
+        # template hash if there's no template or branch override.
+        if template_hash:
+            resolved_hash = template_hash
+        elif template is None and template_branch is None:
+            resolved_hash = self.template_hash
+        else:
+            resolved_hash = None
+
         # Create the project files
         self.generate_template(
-            template=(template or "https://github.com/beeware/briefcase-template"),
+            template=template or self.template_url,
             branch=template_branch,
             output_path=tmp_path,
             extra_context=context,
+            template_hash=resolved_hash,
         )
 
         project_dir = tmp_path / context["app_name"]
@@ -750,6 +741,7 @@ To run your application, type:
         self,
         template: str | None = None,
         template_branch: str | None = None,
+        template_hash: str | None = None,
         project_overrides: list[str] | None = None,
         **options,
     ):
@@ -766,6 +758,7 @@ To run your application, type:
                 tmp_path=tmp_path,
                 template=template,
                 template_branch=template_branch,
+                template_hash=template_hash,
                 project_overrides=parse_project_overrides(project_overrides),
                 **options,
             )

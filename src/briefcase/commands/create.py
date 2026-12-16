@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
-import platform
-import re
 import shutil
-import subprocess
-import sys
-from collections.abc import Collection
-from datetime import date, datetime
+import tomllib
+from datetime import datetime
 from pathlib import Path
+from typing import Literal
+
+import tomli_w
 
 import briefcase
-from briefcase.config import AppConfig, FinalizedAppConfig
+from briefcase.config import AppConfig, EnvManagerT, FinalizedAppConfig
 from briefcase.exceptions import (
     BriefcaseCommandError,
     InvalidStubBinary,
@@ -22,13 +22,13 @@ from briefcase.exceptions import (
     MissingNetworkResourceError,
     MissingStubBinary,
     MissingSupportPackage,
-    RequirementsInstallError,
     UnsupportedPlatform,
 )
 from briefcase.integrations.git import Git
 from briefcase.integrations.subprocess import NativeAppContext
+from briefcase.integrations.virtual_environment import VirtualEnvironment
 
-from .base import BaseCommand, full_options
+from .base import BaseCommand, full_options, toml_safe
 
 
 def cookiecutter_cache_path(template):
@@ -73,10 +73,23 @@ def write_dist_info(app: FinalizedAppConfig, dist_info_path: Path):
             f.write(f"Download-URL: {app.url}\n")
         else:
             f.write("Download-URL: \n")
-        if app.author:
-            f.write(f"Author: {app.author}\n")
-        if app.author_email:
-            f.write(f"Author-email: {app.author_email}\n")
+
+        names = []
+        for entry in app.authors or []:
+            if entry.get("name"):
+                names.append(entry["name"])
+        author = ", ".join(names)
+
+        emails = []
+        for entry in app.authors or []:
+            if entry.get("email"):
+                emails.append(entry["email"])
+        author_email = ", ".join(emails)
+
+        if author:
+            f.write(f"Author: {author}\n")
+        if author_email:
+            f.write(f"Author-email: {author_email}\n")
         f.write(f"Summary: {app.description}\n")
     with (dist_info_path / "top_level.txt").open("w", encoding="utf-8") as f:
         f.write(f"{app.module_name}\n")
@@ -85,6 +98,34 @@ def write_dist_info(app: FinalizedAppConfig, dist_info_path: Path):
 class CreateCommand(BaseCommand):
     command = "create"
     description = "Create a new app for a target platform."
+
+    # By default, we explicitly require binary package installs. This is for three
+    # reasons:
+    #
+    # 1. Security. Installs from source tarball involve executing arbitrary code
+    #    at time of installation; and it makes the entire development
+    #    environment building the app a vector for introducing vulnerabilities
+    #    into an app. Forcing the use of binary wheels ensures that we can know
+    #    with certainty the provenance of any binary content in the app.
+    #
+    # 2. Consistency. Platforms that require multiple package installs (macOS,
+    #    iOS) also often require the use of the `--platform` argument to pip (or
+    #    equivalent), which imposes a co-requirement on using binary packages.
+    #    If we only reject source installs (rather than requiring binary) then a
+    #    package that only provides binary wheels for one architecture would
+    #    cause inconsistent results depending on which platform was the host.
+    #
+    # 3. Some platforms (most notably Windows) don't provide compilers out of the
+    #    box, and it's entirely possible to build Python apps without ever needing
+    #    a compiler. When a compiler *isn't* available, the failure mode for `pip`
+    #    isn't especially meaningful; so requiring binaries avoids those problems.
+    #
+    # Since Briefcase is a tool designed to produce redistributable binaries,
+    # we've made the judgement call that the (minor, with known workarounds)
+    # inconvenience of not being able to use source tarballs is outweighed by
+    # the need to produce reliable, repeatable binary artefacts. This is
+    # overridden on platforms (i.e., Linux) where this isn't possible.
+    require_binary_installs = True
 
     def add_options(self, parser):
         super().add_options(parser)
@@ -95,9 +136,6 @@ class CreateCommand(BaseCommand):
             help="Name of the app to create (if multiple apps exist in the project)",
             default=argparse.SUPPRESS,
         )
-
-    # app properties that won't be exposed to the context
-    hidden_app_properties: Collection[str] = {"permission"}
 
     @property
     def app_template_url(self) -> str:
@@ -120,18 +158,22 @@ class CreateCommand(BaseCommand):
             f"{self.support_package_filename(support_revision)}"
         )
 
-    def stub_binary_filename(self, support_revision: str, is_console_app: bool) -> str:
+    def stub_binary_filename(
+        self,
+        support_revision: str,
+        app: FinalizedAppConfig,
+    ) -> str:
         """The filename for the stub binary."""
-        stub_type = "Console" if is_console_app else "GUI"
+        stub_type = "Console" if app.console_app else "GUI"
         return f"{stub_type}-Stub-{self.python_version_tag}-b{support_revision}.zip"
 
-    def stub_binary_url(self, support_revision: str, is_console_app: bool) -> str:
+    def stub_binary_url(self, support_revision: str, app: FinalizedAppConfig) -> str:
         """The URL of the stub binary to use for apps of this type."""
         return (
             "https://briefcase-support.s3.amazonaws.com/python/"
             f"{self.python_version_tag}/"
             f"{self.platform}/"
-            f"{self.stub_binary_filename(support_revision, is_console_app)}"
+            f"{self.stub_binary_filename(support_revision, app)}"
         )
 
     def icon_targets(self, app: FinalizedAppConfig):
@@ -179,109 +221,92 @@ class CreateCommand(BaseCommand):
         except KeyError:
             return {}
 
-    def _x_permissions(self, app: FinalizedAppConfig):
-        """Extract the known cross-platform permission definitions from the app's
-        permissions definitions.
-
-        After calling this method, the ``permissions`` declaration for the app will
-        only contain keys that are *not* cross-platform keys.
-
-        :param app: The config object for the app
-        :returns: A dictionary of known cross-platform permission definitions.
-        """
-        return {
-            key: app.permission.pop(key, None)
-            for key in [
-                "bluetooth",
-                "camera",
-                "microphone",
-                "coarse_location",
-                "fine_location",
-                "background_location",
-                "photo_library",
-            ]
-        }
-
-    def permissions_context(
-        self,
-        app: FinalizedAppConfig,
-        x_permissions: dict[str, str],
-    ):
-        """Additional template context for permissions.
-
-        :param app: The config object for the app
-        :param x_permissions: The dictionary of known cross-platform permission
-            definitions.
-        :returns: The template context describing permissions for the app.
-        """
-        return {}
-
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Additional template context required by the output format.
-
-        :param app: The config object for the app
-        """
-        return {}
-
     def generate_app_template(self, app: FinalizedAppConfig):
         """Create an application bundle.
 
+        Preserves the context used to generate the template at the
+        end of the `briefcase.toml` generated by the template.
+
         :param app: The config object for the app
         """
-        # If the app config doesn't explicitly define a template,
-        # use a default template.
-
-        # Construct a template context from the app configuration.
-        extra_context = {
-            key: value
-            for key, value in app.__dict__.items()
-            if key not in self.hidden_app_properties
-        }
-
-        # Remove the context items that describe the template
-        extra_context.pop("template")
-        extra_context.pop("template_branch")
-
-        # Augment with some extra fields.
-        extra_context.update(
-            {
-                # Ensure the output format is in the case we expect
-                "format": self.output_format.lower(),
-                # Ensure the version number is in string form
-                "version": str(app.version),
-                # Properties of the generating environment
-                # The full Python version string, including minor and dev/a/b/c suffixes
-                # (e.g., 3.11.0rc2)
-                "python_version": platform.python_version(),
-                # The host architecture
-                "host_arch": self.tools.host_arch,
-                # Transformations of explicit properties into useful forms
-                "class_name": app.class_name,
-                "module_name": app.module_name,
-                "package_name": app.package_name,
-                "bundle_identifier": app.bundle_identifier,
-                # Properties that are a function of the execution
-                "year": date.today().strftime("%Y"),
-                "month": date.today().strftime("%B"),
-            }
-        )
-
-        # Add in any extra template context to support permissions
-        extra_context.update(self.permissions_context(app, self._x_permissions(app)))
-
-        # Add in any extra template context required by the output format.
-        extra_context.update(self.output_format_template_context(app))
+        app_context = self.full_app_context(app)
 
         # Create the platform directory (if it doesn't already exist)
         output_path = self.bundle_path(app).parent
         output_path.mkdir(parents=True, exist_ok=True)
 
-        self.generate_template(
+        template_hash = self._app_template_hash(app)
+
+        cached_template = self.generate_template(
             template=app.template or self.app_template_url,
             branch=app.template_branch,
             output_path=output_path,
-            extra_context=extra_context,
+            extra_context=app_context,
+            template_hash=template_hash,
         )
+
+        # Read the cookiecutter.json file for the template, and preserve the
+        # list of context variables that were used. Exclude any variables
+        # starting with '_' - those are cookiecutter private values.
+        cookiecutter_json = cached_template / "cookiecutter.json"
+        template_variables = {
+            k
+            for k in json.loads(cookiecutter_json.read_text("utf-8"))
+            if not k.startswith("_")
+        }
+
+        # Record the value of any context variables that were used by the
+        # template.
+        sensitive_variables = {k: app_context.get(k, None) for k in template_variables}
+        briefcase_toml_path = self.bundle_path(app) / "briefcase.toml"
+        with briefcase_toml_path.open("rb") as f:
+            briefcase_toml = tomllib.load(f)
+
+        # Record some significant state for Briefcase itself.
+        briefcase_state = briefcase_toml.get("briefcase", {})
+        briefcase_state["python_version"] = self.tools.platform.python_version()
+        briefcase_state["briefcase_version"] = briefcase.__version__
+        briefcase_state["template_hash"] = template_hash
+
+        # Preserve the Briefcase state and sensitive template variables.
+        briefcase_toml["briefcase"] = toml_safe(briefcase_state)
+        briefcase_toml["context"] = toml_safe(sensitive_variables)
+        with briefcase_toml_path.open("wb") as f:
+            tomli_w.dump(briefcase_toml, f)
+
+    def create_app_environment(
+        self,
+        app: FinalizedAppConfig,
+        platform: str,
+        arch: str,
+        env_manager: EnvManagerT | Literal["default"] | None = "default",
+        recreate: bool = True,
+        **kwargs,
+    ) -> VirtualEnvironment:
+        """Create an isolated virtual environment in which the app can be built.
+
+        :param app: The config object for the app
+        :param platform: The platform being targeted.
+        :param arch: The architecture for the environment.
+        :param env_manager: An explicit environment manager to use. Defaults to the
+            app's configured environment manager.
+        :param recreate: If the environment already exists, should it be re-created?
+            Defaults to True (i.e., recreate by default).
+        """
+        if env_manager == "default":
+            env_manager = app.env_manager
+
+        venv = self.tools.virtual_environment[env_manager](
+            app=app,
+            tools=self.tools,
+            base_path=self.base_path,
+            name=f"{platform}-{arch}",
+            platform=platform,
+            arch=arch,
+            **kwargs,
+        )
+        venv.prepare(recreate=recreate)
+        return venv
 
     def _unpack_support_package(self, support_file_path, support_path):
         """Unpack a support package into a specific location.
@@ -336,6 +361,54 @@ class CreateCommand(BaseCommand):
         else:
             support_file_path = self._download_support_package(app)
             self._unpack_support_package(support_file_path, support_path)
+            self._verify_support_package(app)
+
+    def _verify_support_package(self, app: FinalizedAppConfig):
+        """Verify that the support package matches the running Python version.
+
+        :param app: The config object for the app
+        """
+        support_lib_path = self.support_lib_path(app)
+        if support_lib_path is None:
+            return
+
+        if not support_lib_path.is_dir():
+            self.console.warning(
+                "Unable to verify the Python version of the support package."
+            )
+            return
+
+        version_tag = self.python_version_tag
+        if (support_lib_path / f"python{version_tag}").is_dir() or (
+            support_lib_path / f"python{version_tag.replace('.', '')}.zip"
+        ).is_file():
+            return
+
+        found = sorted(
+            {
+                path.name.removeprefix("python")
+                for path in support_lib_path.glob("python3.*")
+                if path.is_dir()
+            }
+            | {
+                f"3.{path.stem.removeprefix('python3')}"
+                for path in support_lib_path.glob("python3*.zip")
+            }
+        )
+        if found:
+            contents = f"contains Python {', '.join(found)}"
+        else:
+            contents = "doesn't contain a recognizable version of Python"
+
+        raise BriefcaseCommandError(
+            f"The support package for {app.app_name} {contents}, but Briefcase "
+            f"is running on Python {version_tag}.\n"
+            "\n"
+            "The support package must be built for the same version of Python "
+            "that is being used to run Briefcase. If you have specified a custom "
+            "support package, check that it was built for "
+            f"Python {version_tag}."
+        )
 
     def _download_support_package(self, app: FinalizedAppConfig):
         try:
@@ -355,15 +428,30 @@ class CreateCommand(BaseCommand):
                     )
                 except AttributeError:
                     pass
+
+                # If there is a custom support package, check for a custom
+                # hash as well.
+                try:
+                    support_package_hash = app.support_package_hash
+                except AttributeError:
+                    support_package_hash = None
+
             except AttributeError:
                 # If the app specifies a support revision, use it;
                 # otherwise, use the support revision named by the template
                 try:
                     support_revision = app.support_revision
+                    # The support revision was pinned; check for a custom
+                    # hash as well.
+                    try:
+                        support_package_hash = app.support_package_hash
+                    except AttributeError:
+                        support_package_hash = None
                 except AttributeError:
                     # No support revision specified; use the template-specified version
                     try:
                         support_revision = self.support_revision(app)
+                        support_package_hash = self.support_package_hash(app)
                     except KeyError:
                         # No template-specified support revision
                         raise MissingSupportPackage(
@@ -399,6 +487,7 @@ class CreateCommand(BaseCommand):
                     url=support_package_url,
                     download_path=download_path,
                     role="support package",
+                    expected_hash=support_package_hash,
                 )
             else:
                 return Path(support_package_url)
@@ -473,18 +562,32 @@ class CreateCommand(BaseCommand):
                     )
                 except AttributeError:
                     pass
+
+                # A stub binary URL was speciried; check for a custom
+                # hash as well.
+                try:
+                    stub_binary_hash = app.stub_binary_hash
+                except AttributeError:
+                    stub_binary_hash = None
+
             except AttributeError:
                 # If the app specifies a support revision, use it; otherwise, use the
                 # support revision named by the template. This value *must* exist, as
                 # stub binary handling won't be triggered at all unless it is present.
                 try:
                     stub_binary_revision = app.stub_binary_revision
+                    # A stub binary revision was speciried; check for a custom
+                    # hash as well.
+                    try:
+                        stub_binary_hash = app.stub_binary_hash
+                    except AttributeError:
+                        stub_binary_hash = None
+
                 except AttributeError:
                     stub_binary_revision = self.stub_binary_revision(app)
+                    stub_binary_hash = self.stub_binary_hash(app)
 
-                stub_binary_url = self.stub_binary_url(
-                    stub_binary_revision, app.console_app
-                )
+                stub_binary_url = self.stub_binary_url(stub_binary_revision, app=app)
                 custom_stub_binary = False
                 self.console.info(f"Using stub binary {stub_binary_url}")
 
@@ -508,6 +611,7 @@ class CreateCommand(BaseCommand):
                     url=stub_binary_url,
                     download_path=download_path,
                     role="stub binary",
+                    expected_hash=stub_binary_hash,
                 )
             else:
                 return Path(stub_binary_url)
@@ -552,138 +656,56 @@ class CreateCommand(BaseCommand):
                         # If the requirement is a local path, convert it to
                         # absolute, because Flatpak moves the requirements file
                         # to a different place before using it.
-                        if _is_local_path(requirement):
+                        if self.tools.file.is_local_path(requirement):
                             # We use os.path.abspath() rather than Path.resolve()
                             # because we *don't* want Path's symlink resolving behavior.
                             requirement = os.path.abspath(self.base_path / requirement)
                         f.write(f"{requirement}\n")
 
             if requirement_installer_args_path:
-                pip_args = "\n".join(self._extra_pip_args(app))
+                pip_args = "\n".join(
+                    str(arg)
+                    for arg in self.tools.file.resolve_relative_args(
+                        app.requirement_installer_args,
+                        self.base_path,
+                    )
+                )
                 requirement_installer_args_path.write_text(
                     f"{pip_args}\n", encoding="utf-8"
                 )
 
-    def _pip_requires(self, app: FinalizedAppConfig, requires: list[str]):
-        """Convert the list of requirements to be passed to pip into its final form.
-
-        :param app: The app configuration
-        :param requires: The user-specified list of app requirements
-        :returns: The final list of requirement arguments to pass to pip
-        """
-        return requires
-
-    def _extra_pip_args(self, app: FinalizedAppConfig):
-        """Any additional arguments that must be passed to pip when installing packages.
-
-        :param app: The app configuration
-        :returns: A list of additional arguments
-        """
-        args: list[str] = []
-        for argument in app.requirement_installer_args:
-            to_append = argument
-            if relative_path_matcher.match(argument) and _is_local_path(argument):
-                abs_path = os.path.abspath(self.base_path / argument)
-                if Path(abs_path).exists():
-                    to_append = abs_path
-
-            args.append(to_append)
-
-        return args
-
-    def _pip_install(
-        self,
-        app: FinalizedAppConfig,
-        app_packages_path: Path,
-        pip_args: list[str],
-        install_hint: str = "",
-        **pip_kwargs,
-    ):
-        """Invoke pip to install a set of requirements.
-
-        :param app: The app configuration
-        :param app_packages_path: The full path of the app_packages folder into which
-            requirements should be installed.
-        :param pip_args: The list of arguments (including the list of requirements to
-            install) to pass to pip. This is in addition to the default arguments that
-            disable pip version checks, forces upgrades, and installs into the nominated
-            ``app_packages`` path.
-        :param install_hint: Additional hint information to provide in the exception
-            message if the pip install call fails.
-        :param pip_kwargs: Any additional keyword arguments to pass to
-            ``subprocess.run`` when invoking pip.
-        """
-        try:
-            self.tools[app].app_context.run(
-                [
-                    sys.executable,
-                    "-u",
-                    "-X",
-                    "utf8",
-                    "-m",
-                    "pip",
-                    "install",
-                    "--disable-pip-version-check",
-                    "--upgrade",
-                    "--no-user",
-                    f"--target={app_packages_path}",
-                ]
-                + (["-vv"] if self.console.is_deep_debug else [])
-                + self._extra_pip_args(app)
-                + pip_args,
-                check=True,
-                encoding="UTF-8",
-                **pip_kwargs,
-            )
-        except subprocess.CalledProcessError as e:
-            raise RequirementsInstallError(install_hint=install_hint) from e
-
     def _install_app_requirements(
         self,
         app: FinalizedAppConfig,
+        venv: VirtualEnvironment,
         requires: list[str],
         app_packages_path: Path,
-        *,
-        progress_message: str = "Installing app requirements...",
-        pip_args: list[str] | None = None,
-        pip_kwargs: dict[str, dict[str, str | None]] | None = None,
-        install_hint: str = "",
     ):
-        """Install requirements for the app with pip.
+        """Install requirements for the app.
 
         :param app: The app configuration
+        :param venv: The virtual environment where requirements should be installed
         :param requires: The list of requirements to install
         :param app_packages_path: The full path of the app_packages folder into which
             requirements should be installed.
-        :param progress_message: The waitbar progress message to display to the user.
-        :param pip_args: Any additional command line arguments to use when invoking pip.
-        :param pip_kwargs: Any additional keyword arguments to pass to the subprocess
-            when invoking pip.
-        :param install_hint: Additional hint information to provide in the exception
-            message if the pip install call fails.
         """
-        # Clear existing dependency directory
-        if app_packages_path.is_dir():
-            self.tools.shutil.rmtree(app_packages_path)
-            self.tools.os.mkdir(app_packages_path)
-
         # Install requirements
-        if requires:
-            with self.console.wait_bar(progress_message):
-                self._pip_install(
-                    app,
-                    app_packages_path=app_packages_path,
-                    pip_args=(
-                        ([] if pip_args is None else pip_args)
-                        + self._pip_requires(app, requires)
-                    ),
-                    install_hint=install_hint,
-                    **(pip_kwargs or {}),
-                )
-        else:
-            self.console.info("No application requirements.")
+        with (
+            self.console.wait_bar("Installing app requirements..."),
+        ):
+            venv.install_requirements(
+                requires,
+                allow_editable=False,
+                require_binary=self.require_binary_installs,
+                install_path=app_packages_path,
+                extra_installer_args=app.requirement_installer_args,
+            )
 
-    def install_app_requirements(self, app: FinalizedAppConfig):
+    def install_app_requirements(
+        self,
+        app: FinalizedAppConfig,
+        venv: VirtualEnvironment,
+    ):
         """Handle requirements for the app.
 
         This will result in either (in preferential order):
@@ -723,7 +745,12 @@ class CreateCommand(BaseCommand):
         else:
             try:
                 app_packages_path = self.app_packages_path(app)
-                self._install_app_requirements(app, requires, app_packages_path)
+                if requires:
+                    self._install_app_requirements(
+                        app, venv, requires, app_packages_path
+                    )
+                else:
+                    self.console.info("No application requirements.")
             except KeyError as e:
                 raise BriefcaseCommandError(
                     "Application path index file does not define "
@@ -887,10 +914,11 @@ class CreateCommand(BaseCommand):
                     target=self.bundle_path(app) / target,
                 )
 
-    def cleanup_app_content(self, app: FinalizedAppConfig):
+    def cleanup_app_content(self, app: FinalizedAppConfig, *, remove_pyc: bool = True):
         """Remove any content not needed by the final app bundle.
 
         :param app: The config object for the app
+        :param remove_pyc: Whether to remove generated bytecode directories
         """
         try:
             # Retrieve any cleanup paths defined by the app template
@@ -908,7 +936,8 @@ class CreateCommand(BaseCommand):
         # artefacts, or encode file paths that reflect the original source
         # location. The stub binaries all disable PYC generation, to avoid
         # corrupting any app bundle signatures.
-        paths_to_remove.append("**/__pycache__")
+        if remove_pyc:
+            paths_to_remove.append("**/__pycache__")
 
         with self.console.wait_bar("Removing unneeded app bundle content..."):
             for glob in paths_to_remove:
@@ -923,7 +952,7 @@ class CreateCommand(BaseCommand):
                         self.console.verbose(f"Removing {relative_path}")
                         path.unlink()
 
-    def create_app(self, app: FinalizedAppConfig, **options):
+    def create_app(self, app: FinalizedAppConfig, recreate=False, **options):
         """Create an application bundle.
 
         :param app: The config object for the app
@@ -934,11 +963,19 @@ class CreateCommand(BaseCommand):
         bundle_path = self.bundle_path(app)
         if bundle_path.exists():
             self.console.info()
-            confirm = self.console.input_boolean(
-                f"The directory {self.bundle_path(app).relative_to(self.base_path)} "
-                "already exists; overwrite",
-                default=False,
-            )
+            if recreate:
+                confirm_msg = (
+                    f"The configuration of {app.formal_name} has changed in "
+                    "a way that requires re-generating the app template.\n\n"
+                    f"All content in {bundle_path.relative_to(self.base_path)} "
+                    "will be deleted; continue"
+                )
+            else:
+                confirm_msg = (
+                    f"The directory {bundle_path.relative_to(self.base_path)} "
+                    "already exists; overwrite"
+                )
+            confirm = self.console.input_boolean(confirm_msg, default=False)
             if not confirm:
                 self.console.error(
                     f"Aborting creation of app {app.app_name!r}; "
@@ -952,6 +989,11 @@ class CreateCommand(BaseCommand):
 
         self.console.info("Generating application template...", prefix=app.app_name)
         self.generate_app_template(app=app)
+
+        # Verify that the app configuration is valid. This needs to happen *after*
+        # the template is generated, because verification may require files from
+        # the template (such as a Dockerfile).
+        self.verify_app(app)
 
         # External apps (apps that define 'external_package_path') need the packaging
         # metadata from the template, but not the app content, dependencies, support
@@ -972,9 +1014,17 @@ class CreateCommand(BaseCommand):
                 prefix=app.app_name,
             )
         else:
-            self.console.info("Installing support package...", prefix=app.app_name)
-            self.install_app_support_package(app=app)
+            venv_class = self.tools.virtual_environment[app.env_manager]
+            if not venv_class.provides_python:
+                self.console.info("Installing support package...", prefix=app.app_name)
+                self.install_app_support_package(app=app)
 
+            self.console.info("Creating app environment...", prefix=app.app_name)
+            venv = self.create_app_environment(
+                app=app,
+                platform=self.platform,
+                arch=self.tools.host_arch,
+            )
             try:
                 # If the platform uses a stub binary, the template will define a binary
                 # revision. If this template configuration item doesn't exist, no stub
@@ -986,20 +1036,22 @@ class CreateCommand(BaseCommand):
                 self.console.info("Installing stub binary...", prefix=app.app_name)
                 self.install_stub_binary(app=app)
 
-            # Verify the app after the app template and support package
-            # are in place since the app tools may be dependent on them.
-            self.verify_app(app)
-
             self.console.info("Installing application code...", prefix=app.app_name)
             self.install_app_code(app=app)
 
             self.console.info("Installing requirements...", prefix=app.app_name)
-            self.install_app_requirements(app=app)
+            self.install_app_requirements(app=app, venv=venv)
 
             self.console.info(
                 "Installing application resources...", prefix=app.app_name
             )
             self.install_app_resources(app=app)
+
+            if venv.provides_python:
+                self.console.info(
+                    "Installing managed Python environment...", prefix=app.app_name
+                )
+                self.install_managed_python_env(app=app, venv=venv)
 
             self.console.info("Removing unneeded app content...", prefix=app.app_name)
             self.cleanup_app_content(app=app)
@@ -1026,6 +1078,7 @@ class CreateCommand(BaseCommand):
         self,
         app: AppConfig | None = None,
         app_name: str | None = None,
+        recreate: bool = False,
         **options,
     ) -> dict | None:
         apps_to_create = self.resolve_apps(app=app, app_name=app_name)
@@ -1038,66 +1091,8 @@ class CreateCommand(BaseCommand):
         for _, app_obj in sorted(finalized_apps.items()):
             state = self.create_app(
                 app_obj,
+                recreate=recreate,
                 **full_options(state, options),
             )
 
         return state
-
-
-def _has_url(requirement):
-    """Determine if the requirement is defined as a URL.
-
-    Detects any of the URL schemes supported by pip
-    (https://pip.pypa.io/en/stable/topics/vcs-support/).
-
-    :param requirement: The requirement to check
-    :returns: True if the requirement is a URL supported by pip.
-    """
-    return any(
-        f"{scheme}:" in requirement
-        for scheme in (
-            "http",
-            "https",
-            "file",
-            "ftp",
-            "git+file",
-            "git+https",
-            "git+ssh",
-            "git+http",
-            "git+git",
-            "git",
-            "hg+file",
-            "hg+http",
-            "hg+https",
-            "hg+ssh",
-            "hg+static-http",
-            "svn",
-            "svn+svn",
-            "svn+http",
-            "svn+https",
-            "svn+ssh",
-            "bzr+http",
-            "bzr+https",
-            "bzr+ssh",
-            "bzr+sftp",
-            "bzr+ftp",
-            "bzr+lp",
-        )
-    )
-
-
-def _is_local_path(reference):
-    """Determine if the reference is a local file path.
-
-    :param reference: The reference to check
-    :returns: True if the reference is a local file path
-    """
-    # Windows allows both / and \ as a path separator in references.
-    separators = [os.sep]
-    if os.altsep:
-        separators.append(os.altsep)
-
-    return any(sep in reference for sep in separators) and (not _has_url(reference))
-
-
-relative_path_matcher = re.compile(r"^\.{1,2}[\\/]")

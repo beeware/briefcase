@@ -7,9 +7,11 @@ import time
 from pathlib import Path
 from unittest import mock
 
-import httpx
+import httpx2
 import pytest
 
+from briefcase.commands.base import TOML_SAFE_NONE
+from briefcase.config import GlobalConfig
 from briefcase.console import LogLevel
 from briefcase.debuggers.base import BaseDebugger, DebuggerConnectionMode
 from briefcase.exceptions import BriefcaseCommandError
@@ -50,11 +52,19 @@ def run_command(dummy_console, tmp_path, first_app_config, jdk):
 
     command.tools.os = mock.MagicMock(spec_set=os)
     command.tools.os.environ = {}
-    command.tools.httpx = mock.MagicMock(spec_set=httpx)
+    command.tools.httpx2 = mock.MagicMock(spec_set=httpx2)
     command.tools.subprocess = mock.MagicMock(spec_set=Subprocess)
     command.tools.sys = mock.MagicMock(spec_set=sys)
 
     command._stream_app_logs = mock.MagicMock()
+
+    # In real use, __main__ parses the config before the command runs,
+    # so global_config is always a GlobalConfig.
+    command.global_config = GlobalConfig(
+        project_name="Tester",
+        version="0.0.1",
+        bundle="org.beeware",
+    )
 
     return command
 
@@ -104,6 +114,33 @@ def test_device_option(run_command):
     assert overrides == {}
 
 
+def test_device_selection_option(run_command):
+    """The -d option with no argument can be parsed."""
+    options, overrides = run_command.parse_options(["-d"])
+
+    assert options == {
+        "device_or_avd": None,
+        "appname": None,
+        "update": False,
+        "update_requirements": False,
+        "update_resources": False,
+        "update_support": False,
+        "update_stub": False,
+        "no_update": False,
+        "test_mode": False,
+        "debugger": None,
+        "debugger_host": "localhost",
+        "debugger_port": 5678,
+        "passthrough": [],
+        "extra_emulator_args": None,
+        "shutdown_on_exit": False,
+        "revoke_permissions": None,
+        "forward_ports": None,
+        "reverse_ports": None,
+    }
+    assert overrides == {}
+
+
 def test_extra_emulator_args_option(run_command):
     """The -d option can be parsed."""
     options, overrides = run_command.parse_options(
@@ -111,7 +148,7 @@ def test_extra_emulator_args_option(run_command):
     )
 
     assert options == {
-        "device_or_avd": None,
+        "device_or_avd": "auto",
         "appname": None,
         "update": False,
         "update_requirements": False,
@@ -138,7 +175,7 @@ def test_shutdown_on_exit_option(run_command):
     options, overrides = run_command.parse_options(["--shutdown-on-exit"])
 
     assert options == {
-        "device_or_avd": None,
+        "device_or_avd": "auto",
         "appname": None,
         "update": False,
         "update_requirements": False,
@@ -170,7 +207,7 @@ def test_revoke_permission_option(run_command):
     )
 
     assert options == {
-        "device_or_avd": None,
+        "device_or_avd": "auto",
         "appname": None,
         "update": False,
         "update_requirements": False,
@@ -202,7 +239,7 @@ def test_forward_ports_option(run_command):
     )
 
     assert options == {
-        "device_or_avd": None,
+        "device_or_avd": "auto",
         "appname": None,
         "update": False,
         "update_requirements": False,
@@ -231,7 +268,7 @@ def test_reverse_ports_option(run_command):
     )
 
     assert options == {
-        "device_or_avd": None,
+        "device_or_avd": "auto",
         "appname": None,
         "update": False,
         "update_requirements": False,
@@ -257,8 +294,9 @@ def test_unsupported_template_version(run_command, first_app_generated):
     """Error raised if template's target version is not supported."""
     run_command.apps = {"first-app": first_app_generated}
 
-    # Skip verifying tools
+    # Skip verifying tools and selecting a device
     run_command.verify_tools = mock.MagicMock()
+    run_command.prepare_target = mock.MagicMock()
 
     # Mock the build command previously called
     create_file(run_command.binary_path(first_app_generated), content="")
@@ -266,7 +304,16 @@ def test_unsupported_template_version(run_command, first_app_generated):
     run_command.verify_app = mock.MagicMock(wraps=run_command.verify_app)
 
     run_command._briefcase_toml.update(
-        {first_app_generated: {"briefcase": {"target_version": "0.3.16"}}}
+        {
+            first_app_generated: {
+                "briefcase": {
+                    "target_version": "0.3.16",
+                    "python_version": run_command.tools.platform.python_version(),
+                    "template_hash": TOML_SAFE_NONE,
+                },
+                "context": {"version": "0.0.1"},
+            }
+        }
     )
 
     with pytest.raises(
@@ -278,12 +325,72 @@ def test_unsupported_template_version(run_command, first_app_generated):
     run_command.verify_app.assert_called_once_with(first_app_generated)
 
 
-def test_run_existing_device(run_command, first_app_config):
-    """An app can be run on an existing device."""
-    # Set up device selection to return a running physical device.
+def test_prepare_target_running_device(run_command, first_app_config):
+    """A running device can be selected as the target."""
     run_command.tools.android_sdk.select_target_device = mock.MagicMock(
         return_value=("exampleDevice", "ExampleDevice", None)
     )
+    run_command.tools.android_sdk.create_emulator = mock.MagicMock()
+    run_command.tools.android_sdk.verify_avd = mock.MagicMock()
+
+    run_command.prepare_target(first_app_config, device_or_avd="exampleDevice")
+
+    run_command.tools.android_sdk.select_target_device.assert_called_once_with(
+        "exampleDevice"
+    )
+    run_command.tools.android_sdk.create_emulator.assert_not_called()
+    run_command.tools.android_sdk.verify_avd.assert_not_called()
+
+    assert run_command.target_device == "exampleDevice"
+    assert run_command.target_name == "ExampleDevice"
+    assert run_command.target_avd is None
+
+
+def test_prepare_target_created_emulator(run_command, first_app_config):
+    """A new emulator can be created as the target."""
+    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
+        return_value=(None, None, None)
+    )
+    run_command.tools.android_sdk.create_emulator = mock.MagicMock(
+        return_value="newDevice"
+    )
+    run_command.tools.android_sdk.verify_avd = mock.MagicMock()
+
+    run_command.prepare_target(first_app_config, device_or_avd=None)
+
+    run_command.tools.android_sdk.create_emulator.assert_called_once_with(
+        first_app_config
+    )
+    # The AVD is pre-verified through the creation process.
+    run_command.tools.android_sdk.verify_avd.assert_not_called()
+
+    assert run_command.target_device is None
+    assert run_command.target_avd == "newDevice"
+
+
+def test_prepare_target_idle_emulator(run_command, first_app_config):
+    """An existing emulator that isn't running can be selected as the target."""
+    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
+        return_value=(None, "Idle Device", "idleDevice")
+    )
+    run_command.tools.android_sdk.create_emulator = mock.MagicMock()
+    run_command.tools.android_sdk.verify_avd = mock.MagicMock()
+
+    run_command.prepare_target(first_app_config, device_or_avd="@idleDevice")
+
+    run_command.tools.android_sdk.create_emulator.assert_not_called()
+    run_command.tools.android_sdk.verify_avd.assert_called_once_with("idleDevice")
+
+    assert run_command.target_device is None
+    assert run_command.target_name == "Idle Device"
+    assert run_command.target_avd == "idleDevice"
+
+
+def test_run_existing_device(run_command, first_app_config):
+    """An app can be run on an existing device."""
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Set up the log streamer to return a known stream
     log_popen = mock.MagicMock()
@@ -303,13 +410,7 @@ def test_run_existing_device(run_command, first_app_config):
     # Invoke run_app
     run_command.run_app(
         first_app_config,
-        device_or_avd="exampleDevice",
         passthrough=[],
-    )
-
-    # select_target_device was invoked with a specific device
-    run_command.tools.android_sdk.select_target_device.assert_called_once_with(
-        "exampleDevice"
     )
 
     # The ADB wrapper is created
@@ -317,7 +418,8 @@ def test_run_existing_device(run_command, first_app_config):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -359,10 +461,9 @@ def test_run_existing_device(run_command, first_app_config):
 
 def test_run_with_passthrough(run_command, first_app_config):
     """An app can be run with passthrough args."""
-    # Set up device selection to return a running physical device.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Set up the log streamer to return a known stream
     log_popen = mock.MagicMock()
@@ -382,13 +483,7 @@ def test_run_with_passthrough(run_command, first_app_config):
     # Invoke run_app with args.
     run_command.run_app(
         first_app_config,
-        device_or_avd="exampleDevice",
         passthrough=["foo", "--bar"],
-    )
-
-    # select_target_device was invoked with a specific device
-    run_command.tools.android_sdk.select_target_device.assert_called_once_with(
-        "exampleDevice"
     )
 
     # The ADB wrapper is created
@@ -396,7 +491,8 @@ def test_run_with_passthrough(run_command, first_app_config):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -430,10 +526,9 @@ def test_run_with_passthrough(run_command, first_app_config):
 
 def test_run_forward_reverse_ports(run_command, first_app_config):
     """An app can be run with port forwarding and reversing."""
-    # Set up device selection to return a running physical device.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Invoke run_app with args.
     run_command.run_app(
@@ -471,10 +566,9 @@ def test_run_forward_reverse_ports(run_command, first_app_config):
 
 def test_run_revoke_permissions(run_command, first_app_config):
     """An app can be run with revoking permissions."""
-    # Set up device selection to return a running physical device.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Invoke run_app with args.
     run_command.run_app(
@@ -507,9 +601,8 @@ def test_run_revoke_permissions(run_command, first_app_config):
 
 def test_run_slow_start(run_command, first_app_config, monkeypatch):
     """If the app is slow to start, multiple calls to pidof will be made."""
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Set up the log streamer to return a known stream
     log_popen = mock.MagicMock()
@@ -521,7 +614,6 @@ def test_run_slow_start(run_command, first_app_config, monkeypatch):
 
     run_command.run_app(
         first_app_config,
-        device_or_avd="exampleDevice",
         passthrough=[],
     )
 
@@ -544,9 +636,8 @@ def test_run_slow_start(run_command, first_app_config, monkeypatch):
 
 def test_run_crash_at_start(run_command, first_app_config, monkeypatch):
     """If the app crashes before a PID can be read, a log dump is shown."""
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Mock the pidof call failing multiple times before a timeout.
     run_command.tools.mock_adb.pidof.side_effect = [None] * 5
@@ -573,7 +664,6 @@ def test_run_crash_at_start(run_command, first_app_config, monkeypatch):
     ):
         run_command.run_app(
             first_app_config,
-            device_or_avd="exampleDevice",
             passthrough=[],
         )
 
@@ -592,79 +682,12 @@ def test_run_crash_at_start(run_command, first_app_config, monkeypatch):
     )
 
 
-def test_run_created_emulator(run_command, first_app_config):
-    """The user can choose to run on a newly created emulator."""
-    # Set up device selection to return a completely new emulator
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=(None, None, None)
-    )
-    run_command.tools.android_sdk.create_emulator = mock.MagicMock(
-        return_value="newDevice"
-    )
-    run_command.tools.android_sdk.verify_avd = mock.MagicMock()
-    run_command.tools.android_sdk.start_emulator = mock.MagicMock(
-        return_value=("emulator-3742", "New Device")
-    )
-
-    # Set up the log streamer to return a known stream
-    log_popen = mock.MagicMock()
-    run_command.tools.mock_adb.logcat.return_value = log_popen
-
-    # Invoke run_app
-    run_command.run_app(first_app_config, passthrough=[])
-
-    # A new emulator was created
-    run_command.tools.android_sdk.create_emulator.assert_called_once_with()
-
-    # No attempt was made to verify the AVD (it is pre-verified through
-    # the creation process)
-    run_command.tools.android_sdk.verify_avd.assert_not_called()
-
-    # The emulator was started
-    run_command.tools.android_sdk.start_emulator.assert_called_once_with(
-        "newDevice", None
-    )
-
-    # The ADB wrapper is created
-    run_command.tools.android_sdk.adb.assert_called_once_with(device="emulator-3742")
-
-    # The adb wrapper is invoked with the expected arguments
-    run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
-    )
-    run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
-        f"{first_app_config.package_name}.{first_app_config.module_name}",
-    )
-
-    run_command.tools.mock_adb.start_app.assert_called_once_with(
-        f"{first_app_config.package_name}.{first_app_config.module_name}",
-        "org.beeware.android.MainActivity",
-        [],
-        {},
-    )
-
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
-
-    run_command._stream_app_logs.assert_called_once_with(
-        first_app_config,
-        popen=log_popen,
-        clean_filter=android_log_clean_filter,
-        clean_output=False,
-        stop_func=mock.ANY,
-        log_stream=True,
-    )
-
-
 def test_run_idle_device(run_command, first_app_config):
-    """The user can choose to run on an idle device."""
-    # Set up device selection to return a new device that has an AVD,
-    # but not a device ID.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=(None, "Idle Device", "idleDevice")
-    )
+    """If the target emulator isn't running, it is started."""
+    # Target an emulator that has an AVD, but not a device ID.
+    run_command.target_name = "Idle Device"
+    run_command.target_avd = "idleDevice"
 
-    run_command.tools.android_sdk.create_emulator = mock.MagicMock()
-    run_command.tools.android_sdk.verify_avd = mock.MagicMock()
     run_command.tools.android_sdk.start_emulator = mock.MagicMock(
         return_value=("emulator-3742", "Idle Device")
     )
@@ -676,12 +699,6 @@ def test_run_idle_device(run_command, first_app_config):
     # Invoke run_app
     run_command.run_app(first_app_config, passthrough=[])
 
-    # No attempt was made to create a new emulator
-    run_command.tools.android_sdk.create_emulator.assert_not_called()
-
-    # The AVD has been verified
-    run_command.tools.android_sdk.verify_avd.assert_called_with("idleDevice")
-
     # The emulator was started
     run_command.tools.android_sdk.start_emulator.assert_called_once_with(
         "idleDevice", None
@@ -692,7 +709,8 @@ def test_run_idle_device(run_command, first_app_config):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -756,10 +774,9 @@ def test_run_test_mode(run_command, first_app_config):
     """An app can be run in test mode."""
     first_app_config.test_mode = True
 
-    # Set up device selection to return a running physical device.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Set up the log streamer to return a known stream
     log_popen = mock.MagicMock()
@@ -779,14 +796,8 @@ def test_run_test_mode(run_command, first_app_config):
     # Invoke run_app
     run_command.run_app(
         first_app_config,
-        device_or_avd="exampleDevice",
         passthrough=[],
         shutdown_on_exit=True,
-    )
-
-    # select_target_device was invoked with a specific device
-    run_command.tools.android_sdk.select_target_device.assert_called_once_with(
-        "exampleDevice"
     )
 
     # The ADB wrapper is created
@@ -794,7 +805,8 @@ def test_run_test_mode(run_command, first_app_config):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -830,10 +842,9 @@ def test_run_test_mode_with_passthrough(run_command, first_app_config):
     """An app can be run in test mode with passthrough args."""
     first_app_config.test_mode = True
 
-    # Set up device selection to return a running physical device.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Set up the log streamer to return a known stream
     log_popen = mock.MagicMock()
@@ -853,14 +864,8 @@ def test_run_test_mode_with_passthrough(run_command, first_app_config):
     # Invoke run_app in test mode with args.
     run_command.run_app(
         first_app_config,
-        device_or_avd="exampleDevice",
         passthrough=["foo", "--bar"],
         shutdown_on_exit=True,
-    )
-
-    # select_target_device was invoked with a specific device
-    run_command.tools.android_sdk.select_target_device.assert_called_once_with(
-        "exampleDevice"
     )
 
     # The ADB wrapper is created
@@ -868,7 +873,8 @@ def test_run_test_mode_with_passthrough(run_command, first_app_config):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -900,18 +906,13 @@ def test_run_test_mode_with_passthrough(run_command, first_app_config):
     run_command.tools.mock_adb.kill.assert_called_once_with()
 
 
-def test_run_test_mode_created_emulator(run_command, first_app_config):
-    """The user can choose to run in test mode on a newly created emulator."""
+def test_run_test_mode_idle_device(run_command, first_app_config):
+    """If the target emulator isn't running in test mode, it is started."""
     first_app_config.test_mode = True
 
-    # Set up device selection to return a completely new emulator
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=(None, None, None)
-    )
-    run_command.tools.android_sdk.create_emulator = mock.MagicMock(
-        return_value="newDevice"
-    )
-    run_command.tools.android_sdk.verify_avd = mock.MagicMock()
+    # Target an emulator that has an AVD, but not a device ID.
+    run_command.target_avd = "newDevice"
+
     run_command.tools.android_sdk.start_emulator = mock.MagicMock(
         return_value=("emulator-3742", "New Device")
     )
@@ -928,13 +929,6 @@ def test_run_test_mode_created_emulator(run_command, first_app_config):
         shutdown_on_exit=True,
     )
 
-    # A new emulator was created
-    run_command.tools.android_sdk.create_emulator.assert_called_once_with()
-
-    # No attempt was made to verify the AVD (it is pre-verified through
-    # the creation process)
-    run_command.tools.android_sdk.verify_avd.assert_not_called()
-
     # The emulator was started
     run_command.tools.android_sdk.start_emulator.assert_called_once_with(
         "newDevice",
@@ -946,7 +940,8 @@ def test_run_test_mode_created_emulator(run_command, first_app_config):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -1013,10 +1008,9 @@ def test_run_debugger(run_command, first_app_config, tmp_path, debugger):
     """An app can be run in debug mode."""
     run_command.console.verbosity = LogLevel.DEBUG
 
-    # Set up device selection to return a running physical device.
-    run_command.tools.android_sdk.select_target_device = mock.MagicMock(
-        return_value=("exampleDevice", "ExampleDevice", None)
-    )
+    # Target a running physical device.
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
 
     # Set up the log streamer to return a known stream
     log_popen = mock.MagicMock()
@@ -1041,13 +1035,7 @@ def test_run_debugger(run_command, first_app_config, tmp_path, debugger):
     # Invoke run_app with args.
     run_command.run_app(
         first_app_config,
-        device_or_avd="exampleDevice",
         passthrough=[],
-    )
-
-    # select_target_device was invoked with a specific device
-    run_command.tools.android_sdk.select_target_device.assert_called_once_with(
-        "exampleDevice"
     )
 
     # The ADB wrapper is created
@@ -1055,7 +1043,8 @@ def test_run_debugger(run_command, first_app_config, tmp_path, debugger):
 
     # The adb wrapper is invoked with the expected arguments
     run_command.tools.mock_adb.install_apk.assert_called_once_with(
-        run_command.binary_path(first_app_config)
+        run_command.binary_path(first_app_config),
+        f"{first_app_config.package_name}.{first_app_config.module_name}",
     )
     run_command.tools.mock_adb.force_stop_app.assert_called_once_with(
         f"{first_app_config.package_name}.{first_app_config.module_name}",
@@ -1082,7 +1071,8 @@ def test_run_debugger(run_command, first_app_config, tmp_path, debugger):
                         "sys_path_regex": "requirements$",
                         "host_folder": str(
                             tmp_path
-                            / "base_path/build/first-app/android/gradle/app/build/python/pip/debug/common"
+                            / "base_path/build/first-app/android/gradle/"
+                            / "app/build/python/pip/debug/common"
                         ),
                     },
                 }

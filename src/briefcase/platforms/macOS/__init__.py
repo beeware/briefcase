@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 import concurrent.futures
+import json
 import os
 import plistlib
 import re
 import subprocess
 import time
+import tomllib
 from collections.abc import Collection
 from contextlib import suppress
 from pathlib import Path
 from signal import SIGTERM
 from typing import TYPE_CHECKING
 
+import tomli_w
 from packaging.version import Version
 
-from briefcase.config import FinalizedAppConfig
+from briefcase.config import DraftAppConfig, EnvManagerT, FinalizedAppConfig
 from briefcase.exceptions import BriefcaseCommandError, NotarizationInterrupted
 from briefcase.integrations.subprocess import (
     get_process_id_by_command,
@@ -27,6 +30,7 @@ from briefcase.platforms.macOS.utils import AppPackagesMergeMixin, is_mach_o_bin
 
 if TYPE_CHECKING:
     from briefcase.commands.base import BaseCommand
+    from briefcase.integrations.virtual_environment import VirtualEnvironment
 
     _MixinBase = BaseCommand
 else:
@@ -88,11 +92,69 @@ class macOSMixin(_MixinBase):
     platform = "macOS"
     supported_host_os: Collection[str] = {"Darwin"}
     supported_host_os_reason = "macOS applications can only be built on macOS."
+    supported_env_managers: Collection[EnvManagerT] = {"venv", "uv", "conda"}
     # 0.3.20 introduced a framework-based support package.
     platform_target_version: str | None = "0.3.20"
+    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
+    min_macOS_version = "11.0"
 
     def bundle_package_path(self, app) -> Path:
         return self.binary_path(app)
+
+    def verify_tools(self):
+        if (
+            self.tools.platform.machine() == "x86_64"
+            and "ARM64" in self.tools.platform.version()
+        ):
+            if bool(self.tools.os.getenv("BRIEFCASE_ALLOW_EMULATION", "")):
+                self.console.warning_banner(
+                    "Running in CPU emulation mode",
+                    (
+                        "The Python interpreter that is being used to run Briefcase "
+                        "has been compiled for x86_64, and is running in emulation "
+                        "mode on ARM64 hardware. This configuration should not be used "
+                        "for production apps."
+                    ),
+                )
+            else:
+                raise BriefcaseCommandError(
+                    "The Python interpreter that is being used to run Briefcase has "
+                    "been compiled for x86_64, and is running in emulation mode on "
+                    "Apple Silicon hardware. You must use a Python interpreter that "
+                    "has been compiled for Apple Silicon, or is a Universal binary."
+                )
+
+        super().verify_tools()
+
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a min_os_version
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_macOS_version
+
+        # Ensure that the min_os_version value is a string with exactly 1
+        # decimal point; 27 -> "27.0"; "15.1.2" -> "15.1"
+        app.min_os_version = ".".join([*str(app.min_os_version).split("."), "0"][:2])
+
+        return super().finalize_app_config(app, **kwargs)
+
+    def verify_app(self, app: FinalizedAppConfig):
+        super().verify_app(app)
+
+        # Ensure the environment manager supports universal apps if we're trying
+        # to build one.
+        venv_class = self.tools.virtual_environment[app.env_manager]
+        if venv_class.provides_python:
+            if getattr(app, "universal_build", True):
+                raise BriefcaseCommandError(
+                    "Briefcase doesn't support creating universal apps "
+                    "when the environment provides the Python library"
+                )
+            elif self.tools.host_arch == "x86_64":
+                raise BriefcaseCommandError(
+                    "Briefcase doesn't support creating x86_64 apps "
+                    "when the environment provides the Python library"
+                )
 
     def is_icloud_synced(self, path: Path) -> bool:
         """Determine if a path is on an iCloud drive.
@@ -154,218 +216,6 @@ Delete the {bundle_path} folder, move your project to location
 that is not synchronized with iCloud, and re-run `briefcase {self.command}`.""")
             raise BriefcaseCommandError("\n".join(msg))
 
-
-class macOSCreateMixin(AppPackagesMergeMixin):
-    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
-
-    def generate_app_template(self, app: FinalizedAppConfig):
-        """Create an application bundle.
-
-        :param app: The config object for the app
-        """
-        # Before we generate the app template, make sure the package path and formal
-        # name match. This will always be the case for internal apps; they might not be
-        # aligned for external apps. We can't do this in verify, because app
-        # verification occurs after the template is generated.
-        if self.package_path(app).name != f"{app.formal_name}.app":
-            raise BriefcaseCommandError(
-                "The app bundle referenced by external_package_path "
-                f"({self.package_path(app).name})\n"
-                f"does not match the formal name of the app ({app.formal_name!r}).\n"
-            )
-
-        super().generate_app_template(app=app)
-        # If we discover we're on iCloud during app creation, we can clean up the app
-        # folder. This *may* return a false negative (i.e., not accurately detect that
-        # we *are* on iCloud, because it takes a moment for the iCloud daemon to detect
-        # that a new folder has been created; however, if this occurs, it will be
-        # picked up on the next run of any Briefcase command).
-        self.verify_not_on_icloud(app, cleanup=True)
-
-    def _install_app_requirements(
-        self,
-        app: FinalizedAppConfig,
-        requires: list[str],
-        app_packages_path: Path,
-        **kwargs,
-    ):
-        try:
-            # Determine the min macOS version from the framework metadata
-            # of the macos-arm64_x86_64 slice of the XCframework
-            plist_file = (
-                self.support_path(app)
-                / "Python.xcframework/macos-arm64_x86_64"
-                / "Python.framework/Resources/Info.plist"
-            )
-            with plist_file.open("rb") as f:
-                info_plist = plistlib.load(f)
-
-            support_min_version = info_plist.get("MinimumOSVersion", "11.0")
-        except FileNotFoundError:
-            # If a plist file couldn't be found, it's an old-style support package;
-            # Determine min. macOS version from the VERSIONS file in the support package
-            versions = dict(
-                [part.strip() for part in line.split(": ", 1)]
-                for line in (
-                    (self.support_path(app) / "VERSIONS")
-                    .read_text(encoding="UTF-8")
-                    .split("\n")
-                )
-                if ": " in line
-            )
-            support_min_version = versions.get("Min macOS version", "11.0")
-
-        # Check that the app's definition is compatible with the support package
-        # If the app doesn't specify a minimum version, use the support package
-        # minimum version as a default.
-        macOS_min_version = getattr(app, "min_os_version", support_min_version)
-
-        if Version(macOS_min_version) < Version(support_min_version):
-            raise BriefcaseCommandError(
-                "Your macOS app specifies a minimum macOS version of "
-                f"{macOS_min_version}, but the support package only supports "
-                f"{support_min_version}"
-            )
-
-        macOS_min_tag = macOS_min_version.replace(".", "_")
-
-        if getattr(app, "universal_build", True):
-            # Perform the initial install targeting the current platform
-            host_app_packages_path = (
-                self.bundle_path(app) / f"app_packages.{self.tools.host_arch}"
-            )
-            # A standard install, except we explicitly reject installs from source
-            # tarballs with `--only-binary :all:`. This is for two reasons:
-            #
-            # 1. Consistency. We need to use `--only-binary :all:` when we do the second
-            #    "other arch" wheel install because of use of the `--platform` argument;
-            #    if we only reject source tarballs from one of the installs, then a
-            #    package that only provides binary wheels for one architecture would
-            #    cause inconsistent results depending on which platform was the host;
-            #    and
-            #
-            # 2. Security. Installs from source tarball involve executing arbitrary code
-            #    at time of installation; and it makes the entire development
-            #    environment building the app a vector for introducing vulnerabilities
-            #    into an app. Forcing the use of binary wheels ensures that we can know
-            #    with certainty the provenance of any binary content in the app.
-            #
-            # Since Briefcase is a tool designed to produce redistributable binaries,
-            # we've made the judgement call that the (minor, with known workarounds)
-            # inconvenience of not being able to use source tarballs is outweighed by
-            # the need to produce reliable, repeatable binary artefacts.
-            super()._install_app_requirements(
-                app,
-                requires=requires,
-                app_packages_path=host_app_packages_path,
-                pip_args=[
-                    "--only-binary",
-                    ":all:",
-                    "--platform",
-                    f"macosx_{macOS_min_tag}_{self.tools.host_arch}",
-                ],
-                install_hint=f"""
-
-This may be because an {self.tools.host_arch} wheel that is compatible with
-Python {self.python_version_tag} and a minimum macOS version of {macOS_min_version}
-is not available.
-""",
-            )
-
-            # Install dependencies for the architecture that isn't the host architecture
-            other_arch = {
-                "arm64": "x86_64",
-                "x86_64": "arm64",
-            }[self.tools.host_arch]
-
-            # Create a temporary folder targeting the other platform
-            other_app_packages_path = (
-                self.bundle_path(app) / f"app_packages.{other_arch}"
-            )
-            if other_app_packages_path.is_dir():
-                self.tools.shutil.rmtree(other_app_packages_path)
-            self.tools.os.mkdir(other_app_packages_path)
-
-            # Find all the packages with binary components.
-            # We can ignore any -universal2 packages; they're already fat.
-            binary_packages = self.find_binary_packages(
-                host_app_packages_path,
-                universal_suffix="_universal2",
-                other_suffix=f"_{other_arch}",
-            )
-            if binary_packages:
-                with self.console.wait_bar(
-                    f"Installing binary app requirements for {other_arch}..."
-                ):
-                    self._pip_install(
-                        app,
-                        app_packages_path=other_app_packages_path,
-                        pip_args=[
-                            "--no-deps",
-                            "--platform",
-                            f"macosx_{macOS_min_tag}_{other_arch}",
-                            "--only-binary",
-                            ":all:",
-                        ]
-                        + [
-                            f"{package}=={version}"
-                            for package, version in binary_packages
-                        ],
-                        install_hint=f"""
-
-This may be because an {other_arch} wheel that is compatible with
-Python {self.python_version_tag} and a minimum macOS version of {macOS_min_version}
-is not available.
-
-You may need to build a non-universal app by setting:
-
-    universal_build = False
-
-in the macOS configuration section of your pyproject.toml.
-""",
-                    )
-            else:
-                self.console.info("All packages are pure Python, or universal.")
-
-            # If given the option of a single architecture binary or a universal2
-            # binary, pip will install the single platform binary. However, a common
-            # situation on macOS is for there to be an x86_64 binary and a universal2
-            # binary. This means you only get a universal2 binary in the "other" install
-            # pass. This then causes problems with merging, because the "other" binary
-            # contains a copy of the architecture that the "host" platform provides.
-            #
-            # To avoid this - ensure that the libraries in the app packages for the
-            # "other" arch are all thin.
-            #
-            # This doesn't matter if it happens the other way around - if the "host"
-            # arch installs a universal binary, then the "other" arch won't be asked to
-            # install a binary at all.
-            self.thin_app_packages(other_app_packages_path, arch=other_arch)
-
-            # Merge the binaries
-            self.merge_app_packages(
-                target_app_packages=app_packages_path,
-                sources=[host_app_packages_path, other_app_packages_path],
-            )
-        else:
-            # If we're not building a universal binary, we can do a single install pass
-            # directly into the app_packages folder.
-            super()._install_app_requirements(
-                app,
-                requires=requires,
-                app_packages_path=app_packages_path,
-                pip_args=[
-                    "--only-binary",
-                    ":all:",
-                    "--platform",
-                    f"macosx_{macOS_min_tag}_{self.tools.host_arch}",
-                ],
-            )
-
-            # Since we're only targeting 1 architecture, we can strip any universal
-            # libraries down to just the host architecture.
-            self.thin_app_packages(app_packages_path, arch=self.tools.host_arch)
-
     def permissions_context(
         self,
         app: FinalizedAppConfig,
@@ -420,6 +270,259 @@ in the macOS configuration section of your pyproject.toml.
             "info": info,
             "entitlements": entitlements,
         }
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        # If the environment manager provides Python, it will be in `libPython3.X`
+        # format, rather than Python.XCframework format.
+        venv_class = self.tools.virtual_environment[app.env_manager]
+        return {
+            "use_framework": not venv_class.provides_python,
+        }
+
+
+class macOSCreateMixin(AppPackagesMergeMixin):
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        This path is only valid for framework builds. Non-framework builds (i.e.,
+        apps that use ``env_manager = "conda"``) don't use a support package
+        downloaded by Briefcase, so the support package isn't verified for those
+        apps.
+
+        :param app: The config object for the app
+        """
+        return (
+            self.support_path(app)
+            / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+            / "Versions/Current/lib"
+        )
+
+    def generate_app_template(self, app: FinalizedAppConfig):
+        """Create an application bundle.
+
+        :param app: The config object for the app
+        """
+        # Before we generate the app template, make sure the package path and formal
+        # name match. This will always be the case for internal apps; they might not be
+        # aligned for external apps. We can't do this in verify, because app
+        # verification occurs after the template is generated.
+        if self.package_path(app).name != f"{app.formal_name}.app":
+            raise BriefcaseCommandError(
+                "The app bundle referenced by external_package_path "
+                f"({self.package_path(app).name})\n"
+                f"does not match the formal name of the app ({app.formal_name!r}).\n"
+            )
+
+        super().generate_app_template(app=app)
+        # If we discover we're on iCloud during app creation, we can clean up the app
+        # folder. This *may* return a false negative (i.e., not accurately detect that
+        # we *are* on iCloud, because it takes a moment for the iCloud daemon to detect
+        # that a new folder has been created; however, if this occurs, it will be
+        # picked up on the next run of any Briefcase command).
+        self.verify_not_on_icloud(app, cleanup=True)
+
+    def stub_binary_filename(
+        self,
+        support_revision: str,
+        app: FinalizedAppConfig,
+    ) -> str:
+        """The filename for the stub binary."""
+        venv_class = self.tools.virtual_environment[app.env_manager]
+        stub_type = "Console" if app.console_app else "GUI"
+        stub_name = "LStub" if venv_class.provides_python else "Stub"
+
+        return (
+            f"{stub_type}-{stub_name}-{self.python_version_tag}-b{support_revision}.zip"
+        )
+
+    def _install_app_requirements(
+        self,
+        app: FinalizedAppConfig,
+        venv: VirtualEnvironment,
+        requires: list[str],
+        app_packages_path: Path,
+        **kwargs,
+    ):
+        if venv.provides_python:
+            # Read the minimum supported macOS version from the environment's
+            # Python package metadata.
+            try:
+                python_record = next(
+                    (venv.venv_path / "conda-meta").glob("python-*.json")
+                )
+                depends = json.loads(python_record.read_text(encoding="utf-8"))[
+                    "depends"
+                ]
+            except StopIteration:
+                raise BriefcaseCommandError(
+                    "Unable to find Python environment configuration file."
+                ) from None
+            except json.decoder.JSONDecodeError:
+                raise BriefcaseCommandError(
+                    "Unable to parse Python environment configuration file."
+                ) from None
+            else:
+                try:
+                    support_min_version = next(
+                        dep.split(">=")[1] for dep in depends if dep.startswith("__osx")
+                    ).strip()
+                except Exception as e:
+                    raise BriefcaseCommandError(
+                        "Could not extract minimum macOS version from "
+                        "Python environment metadata."
+                    ) from e
+
+        else:
+            try:
+                # Determine the min macOS version from the framework metadata
+                # of the macos-arm64_x86_64 slice of the XCframework
+                plist_file = (
+                    self.support_path(app)
+                    / "Python.xcframework/macos-arm64_x86_64"
+                    / "Python.framework/Resources/Info.plist"
+                )
+                with plist_file.open("rb") as f:
+                    info_plist = plistlib.load(f)
+
+                support_min_version = info_plist.get("MinimumOSVersion", "11.0")
+            except FileNotFoundError:
+                # If a plist file couldn't be found, it's an old-style support package;
+                # Determine min. macOS version from the VERSIONS file.
+                versions = dict(
+                    [part.strip() for part in line.split(": ", 1)]
+                    for line in (
+                        (self.support_path(app) / "VERSIONS")
+                        .read_text(encoding="UTF-8")
+                        .split("\n")
+                    )
+                    if ": " in line
+                )
+                support_min_version = versions.get("Min macOS version", "11.0")
+
+        # Check that the app's definition is compatible with the support package
+        if Version(app.min_os_version) < Version(support_min_version):
+            raise BriefcaseCommandError(
+                "Your macOS app specifies a minimum macOS version of "
+                f"{app.min_os_version}, but the support package only supports "
+                f"{support_min_version}"
+            )
+
+        # Perform the initial install targeting the current platform
+        if getattr(app, "universal_build", True):
+            host_app_packages_path = (
+                self.bundle_path(app) / f"app_packages.{self.tools.host_arch}"
+            )
+        else:
+            # If we're not building a universal binary, we can do a single install pass
+            # directly into the app_packages folder.
+            host_app_packages_path = app_packages_path
+
+        with self.console.wait_bar(
+            f"Installing app requirements for {self.tools.host_arch}..."
+        ):
+            venv.install_requirements(
+                requires,
+                allow_editable=False,
+                require_binary=self.require_binary_installs,
+                min_os_version=app.min_os_version,
+                extra_installer_args=app.requirement_installer_args,
+                install_path=host_app_packages_path,
+                install_hint=f"""
+
+This may be because an {self.tools.host_arch} wheel that is compatible with
+Python {self.python_version_tag} and a minimum macOS version of {app.min_os_version}
+is not available.
+""",
+            )
+
+        if getattr(app, "universal_build", True):
+            # Install dependencies for the architecture that isn't the host architecture
+            other_arch = {
+                "arm64": "x86_64",
+                "x86_64": "arm64",
+            }[self.tools.host_arch]
+
+            # Create a temporary folder targeting the other platform
+            other_app_packages_path = (
+                self.bundle_path(app) / f"app_packages.{other_arch}"
+            )
+            if other_app_packages_path.is_dir():
+                self.tools.shutil.rmtree(other_app_packages_path)
+            self.tools.os.mkdir(other_app_packages_path)
+
+            # Find all the packages with binary components.
+            # We can ignore any -universal2 packages; they're already fat.
+            binary_packages = self.find_binary_packages(
+                host_app_packages_path,
+                universal_suffix="_universal2",
+                other_suffix=f"_{other_arch}",
+            )
+            if binary_packages:
+                self.console.info(
+                    f"Creating {other_arch} app environment...", prefix=app.app_name
+                )
+                other_venv = self.create_app_environment(
+                    app,
+                    platform="macOS",
+                    arch=other_arch,
+                )
+                with self.console.wait_bar(
+                    f"Installing binary app requirements for {other_arch}..."
+                ):
+                    other_venv.install_requirements(
+                        [
+                            f"{package}=={version}"
+                            for package, version in binary_packages
+                        ],
+                        allow_editable=False,
+                        require_binary=self.require_binary_installs,
+                        min_os_version=app.min_os_version,
+                        extra_installer_args=app.requirement_installer_args,
+                        install_path=other_app_packages_path,
+                        install_hint=f"""
+
+This may be because an {other_arch} wheel that is compatible with
+Python {self.python_version_tag} and a minimum macOS version of {app.min_os_version}
+is not available.
+
+You may need to build a non-universal app by setting:
+
+    universal_build = False
+
+in the macOS configuration section of your pyproject.toml.
+""",
+                    )
+            else:
+                self.console.info("All packages are pure Python, or universal.")
+
+            # If given the option of a single architecture binary or a universal2
+            # binary, pip will install the single platform binary. However, a common
+            # situation on macOS is for there to be an x86_64 binary and a universal2
+            # binary. This means you only get a universal2 binary in the "other" install
+            # pass. This then causes problems with merging, because the "other" binary
+            # contains a copy of the architecture that the "host" platform provides.
+            #
+            # To avoid this - ensure that the libraries in the app packages for the
+            # "other" arch are all thin.
+            #
+            # This doesn't matter if it happens the other way around - if the "host"
+            # arch installs a universal binary, then the "other" arch won't be asked to
+            # install a binary at all.
+            self.thin_app_packages(other_app_packages_path, arch=other_arch)
+
+            # Merge the binaries
+            self.merge_app_packages(
+                target_app_packages=app_packages_path,
+                sources=[host_app_packages_path, other_app_packages_path],
+            )
+        else:
+            # Since we're not building a universal binary, we can strip any universal
+            # libraries down to just the host architecture.
+            self.thin_app_packages(app_packages_path, arch=self.tools.host_arch)
 
 
 class macOSRunMixin(_MixinBase):
@@ -535,7 +638,10 @@ class macOSRunMixin(_MixinBase):
                 (
                     f'senderImagePath=="{sender}"'
                     f' OR (processImagePath=="{sender}"'
-                    ' AND senderImagePath=="/usr/lib/libffi.dylib")'
+                    ' AND (senderImagePath=="/usr/lib/libffi.dylib" '
+                    '   OR senderImagePath ENDSWITH "/Python" '
+                    '   OR senderImagePath ENDSWITH ".abi3.so")'
+                    " )"
                 ),
             ],
             stdout=subprocess.PIPE,
@@ -860,10 +966,10 @@ class macOSPackageMixin(macOSSigningMixin):
     def notarization_path(self, app: FinalizedAppConfig) -> Path:
         """The file that is submitted for notarization."""
         if app.packaging_format == "zip":
-            # Notarization for bare .app's is applied to the binary, not the
-            # distribution artefact, with the distribution artefact being
+            # Notarization for bare .app's is applied to the app bundle copied
+            # into the dist folder, with the distribution artefact being
             # created after notarization has completed.
-            return self.package_path(app)
+            return self.dist_path / self.package_path(app).name
         else:
             return self.distribution_path(app)
 
@@ -875,6 +981,75 @@ class macOSPackageMixin(macOSSigningMixin):
             return self.dist_path / f"{app.formal_name}-{app.version}.pkg"
         else:
             return self.dist_path / f"{app.formal_name}-{app.version}.dmg"
+
+    def notarization_request_path(self, app: FinalizedAppConfig) -> Path:
+        """The path to use for tracking a notarization request."""
+        dist_path = self.distribution_path(app)
+        return dist_path.with_suffix(dist_path.suffix + ".notarization-request")
+
+    def write_notarization_request(
+        self,
+        app: FinalizedAppConfig,
+        identity: SigningIdentity,
+        submission_id: str,
+        installer_identity: SigningIdentity | None = None,
+    ) -> None:
+        """Write a notarization request marker file.
+
+        The marker file is written as TOML to the path returned by
+        `notarization_request_path()`. It stores the signing identity ID, submission ID,
+        and optionally the installer identity ID.
+
+        :param app: The app being packaged.
+        :param identity: The app signing identity used for notarization.
+        :param submission_id: The submission ID from Apple's notarization service.
+        :param installer_identity: The installer signing identity, if any.
+        """
+
+        data: dict[str, str] = {
+            "identity": identity.id,
+            "submission_id": submission_id,
+        }
+        if installer_identity is not None:
+            data["installer_identity"] = installer_identity.id
+
+        marker_path = self.notarization_request_path(app)
+        marker_path.parent.mkdir(parents=True, exist_ok=True)
+        with marker_path.open("wb") as f:
+            tomli_w.dump(data, f)
+
+    def read_notarization_request(self, app: FinalizedAppConfig) -> dict[str, str]:
+        """Read and validate a notarization request marker file.
+
+        :param app: The app being packaged.
+        :returns: A dict with keys `identity`, `submission_id`, and optionally
+            `installer_identity`.
+        :raises BriefcaseCommandError: If the marker is missing, malformed, or
+            has missing or invalid values.
+        """
+        marker_path = self.notarization_request_path(app)
+
+        if not marker_path.exists():
+            raise BriefcaseCommandError(
+                f"Notarization request marker {marker_path} does not exist."
+            )
+
+        try:
+            with marker_path.open("rb") as f:
+                data = tomllib.load(f)
+        except tomllib.TOMLDecodeError as e:
+            raise BriefcaseCommandError(
+                f"Notarization request marker {marker_path} is malformed: {e}"
+            ) from e
+
+        for key in ("identity", "submission_id"):
+            if key not in data:
+                raise BriefcaseCommandError(
+                    f"Notarization request marker {marker_path} "
+                    f"is missing required key {key!r}."
+                )
+
+        return data
 
     def add_options(self, parser):
         super().add_options(parser)
@@ -913,6 +1088,14 @@ class macOSPackageMixin(macOSSigningMixin):
             help="The notarization submission ID to resume",
             required=False,
         )
+        parser.add_argument(
+            "--no-wait",
+            dest="wait",
+            action="store_const",
+            const=False,
+            default=True,
+            help="Don't wait for notarization; submit and check status once, then exit",
+        )
 
     def verify_tools(self):
         # Require the Xcode command line tools.
@@ -929,9 +1112,12 @@ class macOSPackageMixin(macOSSigningMixin):
         # These are abstracted to enable testing without patching.
         self.dmgbuild = dmgbuild
 
-    def verify_app(self, app):
-        super().verify_app(app)
+    def verify_app_packaging_format(self, app):
+        """Set the default packaging format if not already set, and validate console app
+        format requirements.
 
+        :param app: The app being packaged.
+        """
         if app.console_app:
             if app.packaging_format is None:
                 app.packaging_format = "pkg"
@@ -942,17 +1128,79 @@ class macOSPackageMixin(macOSSigningMixin):
         elif app.packaging_format is None:
             app.packaging_format = "dmg"
 
-    def clean_dist_folder(self, app, **options):
-        """Clean up any existing artefacts in the dist folder.
+    def verify_app(self, app):
+        super().verify_app(app)
+        self.verify_app_packaging_format(app)
+        self.verify_packaging_options(app)
 
-        If we are resuming a notarization session verify that the artefact exists, but
-        *do not* delete it.
+    def verify_packaging_options(self, app):
+        """Verify the macOS-specific packaging configuration.
+
+        Only PKG installers can run a post-install script or carry extra installer
+        resources, and there's no PKG equivalent of a pre-uninstall script. Warn about
+        any setting that won't be used, and check that configured paths exist.
+
+        :param app: The config object for the app
+        """
+        post_install = getattr(app, "post_install_script", None)
+        pre_uninstall = getattr(app, "pre_uninstall_script", None)
+        installer_resources = getattr(app, "installer_resources", None)
+
+        if app.packaging_format == "pkg":
+            if post_install and not (self.base_path / post_install).is_file():
+                raise BriefcaseCommandError(
+                    f"Couldn't find post-install script {post_install}."
+                )
+            if (
+                installer_resources
+                and not (self.base_path / installer_resources).is_dir()
+            ):
+                raise BriefcaseCommandError(
+                    "Couldn't find installer resources directory "
+                    f"{installer_resources}."
+                )
+            if pre_uninstall:
+                self.console.warning(
+                    "macOS PKG installers do not support pre-uninstall scripts; "
+                    f"the pre_uninstall_script setting ({pre_uninstall}) "
+                    "will be ignored."
+                )
+        else:
+            installer = app.packaging_format.upper()
+            if post_install:
+                self.console.warning(
+                    f"macOS {installer} installers do not support post-install "
+                    f"scripts; the post_install_script setting "
+                    f"({post_install}) will be ignored."
+                )
+            if pre_uninstall:
+                self.console.warning(
+                    f"macOS {installer} installers do not support pre-uninstall "
+                    f"scripts; the pre_uninstall_script setting "
+                    f"({pre_uninstall}) will be ignored."
+                )
+            if installer_resources:
+                self.console.warning(
+                    f"macOS {installer} installers do not support additional "
+                    f"resources; the installer_resources setting "
+                    f"({installer_resources}) will be ignored."
+                )
+
+    def can_resume(self, app, submission_id=None, **options):
+        """Determine if notarization can be resumed.
+
+        Checks for an explicit submission ID or a notarization request marker.
+        If either exists, verifies that the notarization artefact is present.
+        Raises `BriefcaseCommandError` if the marker/submission ID exists but
+        the artefact is missing.
 
         :param app: The app being packaged.
-        :param submission_id: The notarization submission being resumed.
-        :param options: Any additional arguments passed to the package command.
+        :param submission_id: The notarization submission ID to resume (if any).
+        :param options: Any additional arguments.
+        :returns: `True` if notarization can be resumed.
         """
-        if options.get("submission_id"):
+        self.verify_app_packaging_format(app)
+        if bool(submission_id) or self.notarization_request_path(app).exists():
             if not self.notarization_path(app).exists():
                 raise BriefcaseCommandError(
                     "Notarization cannot be resumed, as the notarization artefact "
@@ -960,14 +1208,8 @@ class macOSPackageMixin(macOSSigningMixin):
                     f"({self.notarization_path(app).relative_to(self.base_path)}) "
                     "does not exist."
                 )
-
-            # If the packaging format is zip, the distribution artefact is created
-            # *after* completion of notarization. If there's an existing distribution
-            # artefact, it must be from a previous notarization/stapling attempt.
-            if app.packaging_format == "zip":
-                super().clean_dist_folder(app, **options)
-        else:
-            super().clean_dist_folder(app, **options)
+            return True
+        return False
 
     def ditto_archive(
         self,
@@ -1007,6 +1249,7 @@ class macOSPackageMixin(macOSSigningMixin):
         app: FinalizedAppConfig,
         identity: SigningIdentity,
         installer_identity: SigningIdentity | None = None,
+        wait: bool = True,
     ):
         """Submit a file for notarization, and wait for that notarization to be
         completed.
@@ -1015,37 +1258,47 @@ class macOSPackageMixin(macOSSigningMixin):
         :param identity: The code signing used to notarize the app.
         :param installer_identity: The signing identity to use when signing the
             installer. Optional unless the packaging format is ``pkg``.
+        :param wait: If `True`, wait for notarization to complete. If `False`,
+            submit the app and return without finalizing.
         """
         # Determine the arguments that would be needed to reproduce this notarization
         if installer_identity:
-            identity_args = (
-                f"--identity {identity.id} --installer-identity {installer_identity.id}"
-            )
             notarization_identity = installer_identity
         else:
-            identity_args = f"--identity {identity.id}"
             notarization_identity = identity
-
-        format_args = f"-p {app.packaging_format}"
 
         # Submit the app for notarization
         submission_id = self.submit_notarization(app, identity=notarization_identity)
 
-        self.console.warning(f"""
+        self.write_notarization_request(
+            app,
+            identity=identity,
+            submission_id=submission_id,
+            installer_identity=installer_identity,
+        )
+
+        if not wait:
+            self.console.info(
+                f"{app.formal_name} as been submitted to Apple for notarization. "
+                "You'll need to run briefcase package at some point in the future "
+                "to finalize the notarization."
+            )
+        else:
+            self.console.warning("""
 Briefcase will now wait for Apple to approve the notarization request.
 This can take some time - in some cases, hours.
 
-If notarization is interrupted, you can resume by running:
+If notarization is interrupted, rerunning the same briefcase package
+command will automatically detect the interrupted notarization and
+resume it.
 
-    briefcase package macOS {self.output_format} {format_args} {identity_args} --resume {submission_id}
+""")
 
-""")  # noqa: E501
-
-        self.finalize_notarization(
-            app,
-            identity=notarization_identity,
-            submission_id=submission_id,
-        )
+            self.finalize_notarization(
+                app,
+                identity=notarization_identity,
+                submission_id=submission_id,
+            )
 
     def submit_notarization(self, app, identity: SigningIdentity) -> str:
         """Submit a file for notarization, returning the ID of the notarizatzion task.
@@ -1211,6 +1464,7 @@ password:
         app: FinalizedAppConfig,
         identity: SigningIdentity,
         submission_id: str,
+        wait: bool = True,
     ):
         """Finalize a notarization task.
 
@@ -1220,9 +1474,16 @@ password:
         :param app: The app to notarize.
         :param identity: The code signing identity to use.
         :param submission_id: The submission ID of the notarization task to finalize.
+        :param wait: If `True`, poll until notarization completes. If `False`,
+            check the status once and raise an error if it is not yet complete.
         """
         try:
-            with self.console.wait_bar("Waiting for notarization acceptance..."):
+            label = (
+                "Waiting for notarization acceptance..."
+                if wait
+                else "Checking notarization status..."
+            )
+            with self.console.wait_bar(label):
                 accepted = False
                 while not accepted:
                     try:
@@ -1264,8 +1525,15 @@ password:
                             # Error code 69 (nice) indicates the server can't give a log
                             # response for the provided submission ID. We've already
                             # validated that it's a valid submission ID, so that means
-                            # notarization isn't complete yet. Try again in 10 seconds.
-                            time.sleep(10)
+                            # notarization isn't complete yet.
+                            if not wait:
+                                raise BriefcaseCommandError(
+                                    "Apple has not completed notarising the app; "
+                                    "try again later"
+                                ) from e
+                            else:
+                                # Try again in 10 seconds.
+                                time.sleep(10)
                         else:
                             self.tools.subprocess.output_error(e)
                             raise BriefcaseCommandError(
@@ -1292,6 +1560,9 @@ password:
                     f"{filename.relative_to(self.base_path)}"
                 ) from e
 
+            if self.notarization_request_path(app).exists():
+                self.notarization_request_path(app).unlink()
+
         # Notarization on a zip package is performed on the bare app, so we can't
         # complete packaging until notarization has completed.
         if app.packaging_format == "zip":
@@ -1306,6 +1577,7 @@ password:
         sign_installer=True,
         installer_identity=None,
         submission_id=None,
+        wait=True,
         **kwargs,
     ):
         """Package an app bundle.
@@ -1325,9 +1597,53 @@ password:
         :param installer_identity: The signing identity to use when signing the
             installer. Ignored unless the packaging format is ``pkg``.
         :param submission_id: The submission ID of the notarization task to resume.
+        :param wait: Should briefcase wait for notarization to complete?
+            Default: ``True``.
         """
         # Confirm the project isn't currently on an iCloud synced drive.
         self.verify_not_on_icloud(app)
+
+        # Check for a notarization request marker that indicates an interrupted
+        # notarization that can be auto-resumed. Only checked when no explicit
+        # --resume is provided.
+        if submission_id is None and self.notarization_request_path(app).exists():
+            marker_data = self.read_notarization_request(app)
+
+            # Identity
+            if identity:
+                if marker_data["identity"] != identity:
+                    raise BriefcaseCommandError(
+                        f"Notarization request marker identity "
+                        f"{marker_data['identity']!r} does not match "
+                        f"the specified identity {identity!r}."
+                    )
+            else:
+                # User didn't specify an identity - use the identity defined
+                # in the marker file.
+                identity = marker_data["identity"]
+
+            # Installer identity
+            if "installer_identity" in marker_data:
+                if installer_identity:
+                    if marker_data["installer_identity"] != installer_identity:
+                        raise BriefcaseCommandError(
+                            "Notarization request marker installer identity "
+                            f"{marker_data['installer_identity']!r} does not "
+                            f"match the specified installer identity "
+                            f"{installer_identity!r}."
+                        )
+                else:
+                    # User didn't specify an installer identity - use the
+                    # installer_identity from the marker file.
+                    installer_identity = marker_data["installer_identity"]
+            elif installer_identity is not None:
+                raise BriefcaseCommandError(
+                    "Notarization request marker does not contain an "
+                    "installer identity, but --installer-identity "
+                    f"({installer_identity}) was specified."
+                )
+
+            submission_id = marker_data["submission_id"]
 
         if submission_id:
             # If we're resuming notarization, we *can't* use an adhoc identity,
@@ -1359,6 +1675,7 @@ password:
                 app,
                 identity=notarization_identity,
                 submission_id=submission_id,
+                wait=wait,
             )
             return
 
@@ -1374,23 +1691,19 @@ password:
                 raise BriefcaseCommandError(
                     "Can't notarize an app with an ad-hoc signing identity"
                 )
-            self.console.warning("""
-*************************************************************************
-** WARNING: Signing with an ad-hoc identity                            **
-*************************************************************************
+            self.tools.console.warning_banner(
+                "Signing with an ad-hoc identity",
+                """
+                    This app is being signed with an ad-hoc identity. The resulting
+                    app will run on this computer, but will not run on anyone else's
+                    computer.
 
-    This app is being signed with an ad-hoc identity. The resulting
-    app will run on this computer, but will not run on anyone else's
-    computer.
-
-    To generate an app that can be distributed to others, you must
-    obtain an application distribution certificate from Apple, and
-    select the developer identity associated with that certificate
-    when running 'briefcase package'.
-
-*************************************************************************
-
-""")
+                    To generate an app that can be distributed to others, you must
+                    obtain an application distribution certificate from Apple, and
+                    select the developer identity associated with that certificate
+                    when running 'briefcase package'.
+                """,
+            )
             self.console.info("Signing app with ad-hoc identity...")
         else:
             # If we're signing, and notarization isn't explicitly disabled,
@@ -1407,6 +1720,7 @@ password:
                 app,
                 notarize_app=notarize_app,
                 identity=identity,
+                wait=wait,
             )
 
         elif app.packaging_format == "pkg":
@@ -1426,6 +1740,7 @@ password:
                 notarize_app=notarize_app,
                 identity=identity,
                 installer_identity=installer_identity,
+                wait=wait,
             )
 
         else:  # Default packaging format is DMG
@@ -1433,6 +1748,7 @@ password:
                 app,
                 notarize_app=notarize_app,
                 identity=identity,
+                wait=wait,
             )
 
     def package_zip(
@@ -1440,30 +1756,101 @@ password:
         app: FinalizedAppConfig,
         notarize_app: bool,
         identity: SigningIdentity,
+        wait: bool = True,
     ):
         """Package an .app bundle in a zip file.
 
-        If we're notarizing, this doesn't actually create the distribution artefact.
-        Notarization on a zip package is performed on the bare app, so we can't complete
-        packaging until notarization has completed. We call ``finalize_package_zip()``
-        as part of completing zip notarization.
+        Copies the .app bundle into the dist folder. If the app is to be
+        notarized, a temporary zip will be created by the notarization process,
+        but that zip will be deleted after the notarization has been submitted,
+        and re-created when the notarization is completed.
+
+        If the app will not be notarized, the zip file will be created.
         """
+        dist_app_path = self.notarization_path(app)
+        with self.console.wait_bar("Copying app into dist folder..."):
+            dist_app_path.parent.mkdir(parents=True, exist_ok=True)
+            if dist_app_path.exists():
+                self.tools.shutil.rmtree(dist_app_path)
+            self.tools.shutil.copytree(
+                self.package_path(app),
+                dist_app_path,
+                # Ensure that symlinks are preserved in the duplication.
+                symlinks=True,
+            )
+
         if notarize_app:
             self.console.info(
                 f"Notarizing app using team ID {identity.team_id}...",
                 prefix=app.app_name,
             )
-            self.notarize(app, identity=identity)
+            self.notarize(app, identity=identity, wait=wait)
         else:
             self.finalize_package_zip(app)
 
     def finalize_package_zip(self, app: FinalizedAppConfig):
         """Finalize the zip packaging process."""
+        app_path = self.notarization_path(app)
         # Build the final archive for distribution
         with self.console.wait_bar(
-            f"Building final distribution archive for {self.package_path(app).name}..."
+            f"Building final distribution archive for {app_path.name}..."
         ):
-            self.ditto_archive(self.package_path(app), self.distribution_path(app))
+            self.ditto_archive(app_path, self.distribution_path(app))
+
+    def build_pkg_scripts(self, app: FinalizedAppConfig, installer_path: Path) -> Path:
+        """Assemble the scripts directory passed to `pkgbuild --scripts`.
+
+        pkgbuild runs the templated postinstall script after unpacking the app; that
+        script invokes a sibling `_postinstall` script if one is present. The configured
+        post-install script is copied in under that name, so it runs as its own process
+        with its own interpreter. The directory is rebuilt from scratch each time.
+
+        :param app: The config object for the app
+        :param installer_path: The path to the installer bundle
+        :returns: The scripts directory to pass to pkgbuild
+        """
+        scripts_path = installer_path / "final_scripts"
+
+        # Start from a clean copy of the templated scripts directory.
+        self.tools.shutil.rmtree(scripts_path, ignore_errors=True)
+        self.tools.shutil.copytree(installer_path / "scripts", scripts_path)
+
+        # Add the configured script as the `_postinstall` that the templated
+        # postinstall script invokes.
+        post_install = scripts_path / "_postinstall"
+        self.tools.shutil.copyfile(
+            self.base_path / app.post_install_script, post_install
+        )
+        self.tools.os.chmod(post_install, 0o755)
+
+        return scripts_path
+
+    def build_pkg_resources(
+        self, app: FinalizedAppConfig, installer_path: Path
+    ) -> Path:
+        """Assemble the resources directory passed to `productbuild --resources`.
+
+        Starts from the templated installer resources (welcome screen and license),
+        then overlays the user-provided `installer_resources` directory. The directory
+        is rebuilt from scratch each time, so resources from a previous build aren't
+        retained.
+
+        :param app: The config object for the app
+        :param installer_path: The path to the installer bundle
+        :returns: The resources directory to pass to productbuild
+        """
+        resources_path = installer_path / "final_resources"
+
+        # Start from a clean directory so resources from a previous build don't leak in.
+        self.tools.shutil.rmtree(resources_path, ignore_errors=True)
+        self.tools.shutil.copytree(installer_path / "resources", resources_path)
+        self.tools.shutil.copytree(
+            self.base_path / app.installer_resources,
+            resources_path,
+            dirs_exist_ok=True,
+        )
+
+        return resources_path
 
     def package_pkg(
         self,
@@ -1471,6 +1858,7 @@ password:
         notarize_app: bool,
         identity: SigningIdentity,
         installer_identity: SigningIdentity | None,
+        wait: bool = True,
     ):
         """Package the app as an installer."""
         dist_path: Path = self.distribution_path(app)
@@ -1525,18 +1913,32 @@ password:
                 components_plist,
             )
 
-        # Console apps are installed in /Library/Formal Name, and include the
-        # post-install scripts. Normal apps are installed in /Applications, and don't
-        # include the scripts.
+        # Console apps are installed in /Library/Formal Name; normal apps are
+        # installed in /Applications.
         if app.console_app:
-            install_args = [
-                "--install-location",
-                f"/Library/{app.formal_name}",
-                "--scripts",
-                installer_path / "scripts",
-            ]
+            install_args = ["--install-location", f"/Library/{app.formal_name}"]
         else:
             install_args = ["--install-location", "/Applications"]
+
+        # Console apps always have a post-install script (it symlinks the binary onto
+        # the PATH); any app can also configure its own. If a custom script is
+        # configured, assemble a dedicated scripts directory for it.
+        if post_install := getattr(app, "post_install_script", None):
+            with self.console.wait_bar("Installing post-install script..."):
+                scripts_path = self.build_pkg_scripts(app, installer_path)
+        else:
+            scripts_path = installer_path / "scripts"
+
+        if app.console_app or post_install:
+            install_args += ["--scripts", scripts_path]
+
+        # Assemble the installer resources. If the user has supplied additional
+        # resources, overlay them onto the templated resources in a clean directory.
+        if getattr(app, "installer_resources", None):
+            with self.console.wait_bar("Installing additional installer resources..."):
+                resources_path = self.build_pkg_resources(app, installer_path)
+        else:
+            resources_path = installer_path / "resources"
 
         with self.console.wait_bar("Building app package..."):
             installer_packages_path = installer_path / "packages"
@@ -1572,7 +1974,7 @@ password:
                     "--package-path",
                     installer_path / "packages",
                     "--resources",
-                    installer_path / "resources",
+                    resources_path,
                     *signing_options,
                     dist_path,
                 ],
@@ -1588,6 +1990,7 @@ password:
                 app,
                 identity=identity,
                 installer_identity=installer_identity,
+                wait=wait,
             )
 
     def package_dmg(
@@ -1595,6 +1998,7 @@ password:
         app: FinalizedAppConfig,
         notarize_app: bool,
         identity: SigningIdentity,
+        wait: bool = True,
     ):
         """Package an app as a DMG installer."""
         dist_path: Path = self.distribution_path(app)
@@ -1664,4 +2068,4 @@ password:
                 f"Notarizing DMG with team ID {identity.team_id}...",
                 prefix=app.app_name,
             )
-            self.notarize(app, identity=identity)
+            self.notarize(app, identity=identity, wait=wait)

@@ -1,11 +1,13 @@
 import os
 import sys
 from subprocess import CalledProcessError
+from textwrap import dedent
 from unittest.mock import MagicMock, PropertyMock
 
-import httpx
+import httpx2
 import pytest
 
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.console import LogLevel
 from briefcase.exceptions import BriefcaseCommandError
 from briefcase.integrations.android_sdk import AndroidSDK
@@ -24,7 +26,7 @@ def build_command(dummy_console, tmp_path, first_app_generated, monkeypatch):
     command.tools.os = MagicMock(spec_set=os)
     command.tools.os.environ = {}
     command.tools.sys = MagicMock(spec_set=sys)
-    command.tools.httpx = MagicMock(spec_set=httpx)
+    command.tools.httpx2 = MagicMock(spec_set=httpx2)
     command.tools.subprocess = MagicMock(spec_set=Subprocess)
     monkeypatch.setattr(
         type(command.tools), "system_encoding", PropertyMock(return_value="ISO-42")
@@ -37,7 +39,16 @@ def test_unsupported_template_version(build_command, first_app_generated):
     build_command.verify_app = MagicMock(wraps=build_command.verify_app)
 
     build_command._briefcase_toml.update(
-        {first_app_generated: {"briefcase": {"target_version": "0.3.16"}}}
+        {
+            first_app_generated: {
+                "briefcase": {
+                    "target_version": "0.3.16",
+                    "python_version": build_command.tools.platform.python_version(),
+                    "template_hash": TOML_SAFE_NONE,
+                },
+                "context": {"version": "0.0.1"},
+            }
+        }
     )
 
     with pytest.raises(
@@ -103,16 +114,12 @@ def test_build_app(
         / "res"
         / "briefcase.xml"
     ).open(encoding="utf-8") as f:
-        assert (
-            f.read()
-            == "\n".join(
-                [
-                    "<resources>",
-                    '    <string name="main_module">first_app</string>',
-                    "</resources>",
-                ]
-            )
-            + "\n"
+        assert f.read() == dedent(
+            """\
+            <resources>
+                <string name="main_module">first_app</string>
+            </resources>
+            """
         )
 
     with (
@@ -185,16 +192,12 @@ def test_build_app_test_mode(
         / "res"
         / "briefcase.xml"
     ).open(encoding="utf-8") as f:
-        assert (
-            f.read()
-            == "\n".join(
-                [
-                    "<resources>",
-                    '    <string name="main_module">tests.first_app</string>',
-                    "</resources>",
-                ]
-            )
-            + "\n"
+        assert f.read() == dedent(
+            """\
+            <resources>
+                <string name="main_module">tests.first_app</string>
+            </resources>
+            """
         )
 
     with (

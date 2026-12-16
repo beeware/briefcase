@@ -5,6 +5,9 @@ import re
 import subprocess
 from collections.abc import Collection
 from pathlib import Path
+from textwrap import dedent
+
+from packaging.version import Version
 
 from briefcase.exceptions import BriefcaseCommandError, CommandOutputParseError
 from briefcase.integrations.base import Tool, ToolCache
@@ -22,21 +25,21 @@ class Xcode(Tool):
     name = "xcode"
     full_name = "Xcode"
     supported_host_os: Collection[str] = {"Darwin"}
+    version: Version
 
     @classmethod
     def verify_install(
         cls,
         tools: ToolCache,
-        min_version: tuple[int, int] | tuple[int, int, int] | None = None,
+        min_version: str = "13.0",
         **kwargs,
     ) -> Xcode:
         """Verify that Xcode and the command line developer tools are installed and
         ready for use.
 
-        We need Xcode, *and* the Xcode Command Line Tools. A completely clean
-        machine will have neither Xcode *nor* the Command Line Tools. However,
-        it's possible to install Xcode and *not* install the command line tools,
-        and vice versa.
+        We need Xcode, *and* the Xcode Command Line Tools. A completely clean machine
+        will have neither Xcode *nor* the Command Line Tools. However, it's possible to
+        install Xcode and *not* install the command line tools, and vice versa.
 
         We also need to ensure that an adequate version of Xcode is available.
 
@@ -45,9 +48,8 @@ class Xcode(Tool):
         Lastly, we ensure that the iOS simulator is installed.
 
         :param tools: ToolCache of available tools
-        :param min_version: The minimum allowed version of Xcode, specified as a
-            tuple of integers (e.g., (11, 2, 1)). Default: ``None``, meaning there
-            is no minimum version.
+        :param min_version: The minimum allowed version of Xcode, as a string. Defaults
+            to "13.0".
         """
         # short circuit since already verified and available
         if hasattr(tools, "xcode"):
@@ -63,7 +65,7 @@ class Xcode(Tool):
     def ensure_xcode_is_installed(
         cls,
         tools: ToolCache,
-        min_version: tuple[int, int] | tuple[int, int, int] | None = None,
+        min_version: str = "13.0",
         xcode_location: str = "/Applications/Xcode.app",
     ):
         """Determine if Xcode is installed; and if so, that it meets minimum version
@@ -73,9 +75,8 @@ class Xcode(Tool):
         that is installed doesn't meet the minimum requirement.
 
         :param tools: ToolCache of available tools
-        :param min_version: The minimum allowed version of Xcode, specified as a
-            tuple of integers (e.g., (11, 2, 1)). Default: ``None``, meaning there
-            is no minimum version.
+        :param min_version: The minimum allowed version of Xcode, as a string.
+            Defaults to "13.0".
         :param xcode_location: The location where we expect to find an Xcode install.
             Used for testing; defaults to ``/Applications/Xcode.app``.
         """
@@ -107,57 +108,39 @@ you can re-run Briefcase.
             #   command line tools instance
             output = tools.subprocess.check_output(["xcodebuild", "-version"], quiet=1)
 
-            if min_version is not None:
-                # Look for a line in the output that reads "Xcode X.Y.Z"
-                version_lines = [
-                    line for line in output.split("\n") if line.startswith("Xcode ")
-                ]
-                if version_lines:
-                    # Split the content after the first space
-                    # and split that content on the dots.
-                    # At this point, version lines *must* have at least one element,
-                    # and each line *must* have a string with at least one space,
-                    # so if either array lookup fails, something weird is happening.
-                    version_string = version_lines[0].split(" ")[1]
+            # Look for a line in the output that reads "Xcode X.Y.Z"
+            version_lines = [
+                line for line in output.split("\n") if line.startswith("Xcode ")
+            ]
+            if version_lines:
+                # Split the content after the first space and split that content
+                # on the dots.
+                cls.version = Version(version_lines[0].split(" ")[1])
 
-                    # Append 0's to fill any gaps caused by
-                    # version numbers that don't have a minor version.
-                    parsed_version = tuple(int(v) for v in version_string.split("."))
-                    version = (*parsed_version, 0, 0)
+                if cls.version < Version(min_version):
+                    raise BriefcaseCommandError(
+                        f"Xcode {min_version} is required; {cls.version} is installed. "
+                        f"Please update Xcode."
+                    )
+                else:
+                    # Version number is acceptable
+                    return cls.version
 
-                    if version < min_version:
-                        min_version = ".".join(str(v) for v in min_version)
-                        version = ".".join(str(v) for v in version)
-                        raise BriefcaseCommandError(
-                            f"Xcode {min_version} is required; {version} is installed. "
-                            f"Please update Xcode."
-                        )
-                    else:
-                        # Version number is acceptable
-                        return
+            raise BriefcaseCommandError(
+                dedent("""\
+                    Unable to determine the version of Xcode that is installed.
 
-                tools.console.warning(
-                    """
-*************************************************************************
-** WARNING: Unable to determine the version of Xcode that is installed **
-*************************************************************************
+                    Please report this as a bug at:
 
-    Briefcase will proceed, assuming everything is OK. If you experience
-    problems, this is almost certainly the cause of those problems.
+                        https://github.com/beeware/briefcase/issues/new
 
-    Please report this as a bug at:
+                    In your report, please include the output from running:
 
-      https://github.com/beeware/briefcase/issues/new
+                        $ xcodebuild -version
 
-    In your report, please including the output from running:
-
-        $ xcodebuild -version
-
-    from the command prompt.
-
-*************************************************************************
-"""
-                )
+                    from the command prompt.
+                """)
+            )
 
         except subprocess.CalledProcessError as e:
             if " is a command line tools instance" in e.output:
@@ -265,27 +248,23 @@ to continue, and re-run Briefcase once that installation is complete.
             )
         except subprocess.CalledProcessError as e:
             if e.returncode != 1:
-                tools.console.warning(
+                tools.console.warning_banner(
+                    "Unable to determine if Xcode is installed",
                     """
-*************************************************************************
-** WARNING: Unable to determine if Xcode is installed                  **
-*************************************************************************
+                        Briefcase will proceed, assuming everything is OK. If you
+                        experience problems, this is almost certainly the cause of
+                        those problems.
 
-    Briefcase will proceed, assuming everything is OK. If you experience
-    problems, this is almost certainly the cause of those problems.
+                        Please report this as a bug at:
 
-    Please report this as a bug at:
+                            https://github.com/beeware/briefcase/issues/new
 
-       https://github.com/beeware/briefcase/issues/new
+                        In your report, please include the output from running:
 
-    In your report, please including the output from running:
+                            $ xcode-select --install
 
-        $ xcode-select --install
-
-    from the command prompt.
-
-*************************************************************************
-"""
+                        from the command prompt.
+                    """,
                 )
 
     @classmethod
@@ -343,51 +322,43 @@ You need to accept the Xcode license before Briefcase can package your app.
 """
                         ) from e
                     else:
-                        tools.console.warning(
+                        tools.console.warning_banner(
+                            "Unable to determine if the Xcode license was accepted",
                             """
-*************************************************************************
-** WARNING: Unable to determine if the Xcode license has been accepted **
-*************************************************************************
+                                Briefcase will proceed, assuming everything is OK. If
+                                you  experience problems, this is almost certainly the
+                                cause of those problems.
 
-    Briefcase will proceed, assuming everything is OK. If you experience
-    problems, this is almost certainly the cause of those problems.
+                                Please report this as a bug at:
 
-    Please report this as a bug at:
+                                    https://github.com/beeware/briefcase/issues/new
 
-      https://github.com/beeware/briefcase/issues/new
+                                In your report, please include the output from running:
 
-    In your report, please including the output from running:
+                                    $ sudo xcodebuild -license
 
-        $ sudo xcodebuild -license
-
-    from the command prompt.
-
-*************************************************************************
-"""
+                                from the command prompt.
+                            """,
                         )
             else:
                 tools.subprocess.output_error(e)
-                tools.console.warning(
+                tools.console.warning_banner(
+                    "Unable to determine if the Xcode license has been accepted",
                     """
-*************************************************************************
-** WARNING: Unable to determine if the Xcode license has been accepted **
-*************************************************************************
+                        Briefcase will proceed, assuming everything is OK. If you
+                        experience problems, this is almost certainly the cause of
+                        those problems.
 
-    Briefcase will proceed, assuming everything is OK. If you experience
-    problems, this is almost certainly the cause of those problems.
+                        Please report this as a bug at:
 
-    Please report this as a bug at:
+                            https://github.com/beeware/briefcase/issues/new
 
-      https://github.com/beeware/briefcase/issues/new
+                        In your report, please include the output from running:
 
-    In your report, please including the output from running:
+                            $ /usr/bin/clang --version
 
-        $ /usr/bin/clang --version
-
-    from the command prompt.
-
-*************************************************************************
-"""
+                        from the command prompt.
+                    """,
                 )
 
 
@@ -431,36 +402,32 @@ and install the simulator.
             ["xcrun", "simctl", "list", "-j"],
         )
 
-        os_versions = {
-            runtime["name"]: runtime["identifier"]
+        os_versions = [
+            (runtime["name"], runtime["identifier"])
             for runtime in simctl_data["runtimes"]
             if runtime["name"].startswith(f"{os_name} ") and runtime["isAvailable"]
-        }
+        ]
 
         # For some reason, simctl varies the style of key that is used to
         # identify device versions. The first format is OS identifier (e.g.,
-        # 'com.apple.CoreSimulator.SimRuntime.iOS-12-0'). The second is a
-        # "human readable" name ('iOS 12.0'). We presume (but can't verify)
-        # that any given OS version only exists with a single key.
-        # SO - Look for an identifier first; then look for the OS name. If
-        # neither exist, return an empty list.
-        simulators = {
-            version: {
-                device["udid"]: device["name"]
-                for device in simctl_data["devices"].get(
-                    identifier, simctl_data["devices"].get(version, [])
-                )
-                if device["isAvailable"]
-            }
-            for version, identifier in os_versions.items()
-        }
+        # 'com.apple.CoreSimulator.SimRuntime.iOS-12-0'). The second is a "human
+        # readable" name ('iOS 12.0'). *Most* OS versions have a single runtime,
+        # but sometimes (e.g., with the iPhone Duo release) there are multiple
+        # runtimes for a single iOS version. So - accumulate all the devices by
+        # iterating over runtimes, and store them keyed by the OS version.
+        simulators = {}
+        for version, identifier in os_versions:
+            for device in simctl_data["devices"].get(
+                identifier, simctl_data["devices"].get(version, [])
+            ):
+                if device["isAvailable"]:
+                    simulators.setdefault(version, {})[device["udid"]] = device["name"]
 
-        # Purge any versions with no devices
-        versions_with_no_devices = [
-            version for version, devices in simulators.items() if len(devices) == 0
-        ]
-        for version in versions_with_no_devices:
-            simulators.pop(version)
+        # Sort all the devices by device name
+        for version, devices in simulators.items():
+            simulators[version] = dict(
+                sorted(devices.items(), key=lambda item: item[1])
+            )
 
         return simulators
 
@@ -483,7 +450,7 @@ def get_device_state(tools: ToolCache, udid: str) -> str:
             ["xcrun", "simctl", "list", "devices", "-j", udid],
         )
 
-        for _, devices in simctl_data["devices"].items():
+        for devices in simctl_data["devices"].values():
             for device in devices:
                 if device["udid"] == udid:
                     return {
@@ -499,6 +466,89 @@ def get_device_state(tools: ToolCache, udid: str) -> str:
         raise BriefcaseCommandError("Unable to parse output of xcrun simctl") from e
     except subprocess.CalledProcessError as e:
         raise BriefcaseCommandError("Unable to run xcrun simctl.") from e
+
+
+# The reasons a physical device can't be used for deployment.
+DEVICE_NOT_PAIRED = "not paired"
+DEVICE_DEVELOPER_MODE_DISABLED = "Developer Mode not enabled"
+DEVICE_UNREACHABLE = "not reachable"
+
+
+def get_physical_devices(
+    tools: ToolCache,
+    os_name: str,
+) -> dict[str, dict[str, str | None]]:
+    """Obtain the physical devices known to this machine.
+
+    The return value is a dictionary of devices, keyed by hardware UDID. Each device is
+    described by a dictionary containing its `name`, its `os_version`, and the reason
+    it can't be used for deployment (`problem`). `problem` is `None` if the device
+    can be used; otherwise, it is one of `DEVICE_NOT_PAIRED`,
+    `DEVICE_DEVELOPER_MODE_DISABLED` or `DEVICE_UNREACHABLE`.
+
+    :param tools: ToolCache of available tools
+    :param os_name: The OS of the devices to find. One of `"iOS"`, `"watchOS"`, or
+        `"tvOS"`.
+    :returns: A dictionary of physical devices.
+    """
+    try:
+        devicectl_data = tools.subprocess.parse_output(
+            json_parser,
+            ["xcrun", "devicectl", "list", "devices", "--json-output", "-", "-q"],
+        )
+    except CommandOutputParseError as e:
+        raise BriefcaseCommandError("Unable to parse output of xcrun devicectl") from e
+    except subprocess.CalledProcessError as e:
+        raise BriefcaseCommandError("Unable to run xcrun devicectl.") from e
+
+    devices = {}
+    for device in devicectl_data["result"]["devices"]:
+        # Xcode 27 deprecates the `hardwareProperties`, `deviceProperties` and
+        # `connectionProperties` dictionaries, replacing them with a `properties`
+        # dictionary. Use the deprecated dictionaries if they are present.
+        if "hardwareProperties" in device:
+            hardware = device["hardwareProperties"]
+            connection = device["connectionProperties"]
+            details = device["deviceProperties"]
+            name = details.get("name")
+            os_version = details.get("osVersionNumber")
+            paired = connection.get("pairingState") == "paired"
+            developer_mode = details.get("developerModeStatus") == "enabled"
+            reachable = connection.get("tunnelState") != "unavailable"
+        else:
+            properties = device["properties"]
+            hardware = properties["hardware"]
+            connection = properties["connection"]
+            software = properties.get("software", {})
+            name = properties.get("state", {}).get("name")
+            os_version = software.get("osVersionNumber", {}).get("stringValue")
+            paired = connection.get("pairingState") == "paired"
+            developer_mode = (
+                software.get("developerModeStatus", {}).get("enabled", {}).get("mode")
+                == 1
+            )
+            reachable = connection.get("state") != "unavailable"
+
+        # Simulated devices, and devices for other platforms, aren't candidates.
+        if hardware.get("reality") == "simulated" or hardware["platform"] != os_name:
+            continue
+
+        if not paired:
+            problem = DEVICE_NOT_PAIRED
+        elif not developer_mode:
+            problem = DEVICE_DEVELOPER_MODE_DISABLED
+        elif not reachable:
+            problem = DEVICE_UNREACHABLE
+        else:
+            problem = None
+
+        devices[hardware["udid"]] = {
+            "name": name,
+            "os_version": os_version,
+            "problem": problem,
+        }
+
+    return devices
 
 
 # A regex pattern that matches the content returned by `security find-identity`
@@ -525,3 +575,58 @@ def get_identities(tools: ToolCache, policy: str | None = None) -> dict[str, str
 
     except subprocess.CalledProcessError as e:
         raise BriefcaseCommandError("Unable to run security find-identity.") from e
+
+
+# A regex pattern that matches the SHA-1 hash and PEM-encoded certificate of each
+# certificate returned by `security find-certificate -Z -p`
+CERTIFICATE_RE = re.compile(
+    r"^SHA-1 hash: ([0-9A-F]{40})\n"
+    r"(-----BEGIN CERTIFICATE-----\n.*?-----END CERTIFICATE-----\n)",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def get_team_id(tools: ToolCache, identity_id: str, identity_name: str) -> str:
+    """Obtain the development team ID for a signing identity.
+
+    The team ID is the organizational unit of the identity's certificate. The suffix in
+    the name of an Apple Development certificate can't be used, as it identifies the
+    team member, not the team.
+
+    :param tools: ToolCache of available tools
+    :param identity_id: The 40-digit hex checksum of the identity
+    :param identity_name: The name of the identity
+    :returns: The team ID for the identity.
+    """
+    try:
+        output = tools.subprocess.check_output(
+            [
+                "security",
+                "find-certificate",
+                "-a",
+                "-c",
+                identity_name,
+                "-Z",
+                "-p",
+            ],
+        )
+
+        # The output contains the hashes of each certificate matching the name,
+        # followed by the PEM-encoded certificate.
+        certificates = dict(CERTIFICATE_RE.findall(output))
+
+        if identity_id in certificates:
+            subject = tools.subprocess.check_output(
+                ["openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"],
+                input=certificates[identity_id],
+            )
+            if match := re.search(r"\bOU=([^,]+)", subject):
+                return match[1]
+    except subprocess.CalledProcessError as e:
+        raise BriefcaseCommandError(
+            f"Unable to inspect the certificate for signing identity {identity_name!r}."
+        ) from e
+
+    raise BriefcaseCommandError(
+        f"Unable to determine the team ID for signing identity {identity_name!r}."
+    )

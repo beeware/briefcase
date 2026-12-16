@@ -142,7 +142,10 @@ def test_bad_emulator_abi(mock_tools, android_sdk, host_os, host_arch):
 
     with pytest.raises(
         BriefcaseCommandError,
-        match=rf"The Android emulator does not currently support {host_os} {host_arch} hardware.",
+        match=(
+            rf"The Android emulator does not currently support {host_os} "
+            rf"{host_arch} hardware."
+        ),
     ):
         _ = android_sdk.emulator_abi
 
@@ -162,3 +165,52 @@ def test_signing(mock_tools, android_sdk):
 
     assert isinstance(signing, AndroidSigning)
     assert signing.tools == mock_tools
+
+
+@pytest.mark.parametrize(
+    ("host_os", "host_arch", "emulator_abi"),
+    [
+        ("Darwin", "x86_64", "x86_64"),
+        ("Darwin", "arm64", "arm64-v8a"),
+        ("Windows", "AMD64", "x86_64"),
+        ("Linux", "x86_64", "x86_64"),
+        ("Linux", "aarch64", "arm64-v8a"),
+    ],
+)
+def test_default_system_image(
+    mock_tools,
+    android_sdk,
+    host_os,
+    host_arch,
+    emulator_abi,
+):
+    """The default system image takes default SDK and emulator ABI into account."""
+    # Mock the hardware and operating system
+    mock_tools.host_os = host_os
+    mock_tools.host_arch = host_arch
+
+    assert (
+        f"system-images;android-31;default;{emulator_abi}"
+        == android_sdk.DEFAULT_SYSTEM_IMAGE
+    )
+
+
+@pytest.mark.parametrize(
+    ("device_type", "skin"),
+    [
+        ("pixel_7", "pixel_7"),
+        ("pixel_10_pro_fold", "pixel_10_pro_fold"),
+        ("small_phone", None),
+        ("medium_phone", None),
+        ("medium_tablet", None),
+    ],
+)
+def test_device_skin(monkeypatch, android_sdk, device_type, skin):
+    """The skin name for each known device type can be returned."""
+    # Temporarily clear any CI marker
+    monkeypatch.delenv("CI", raising=False)
+    assert android_sdk.device_skin(device_type) == skin
+
+    # Under CI conditions, the skin is *always* None.
+    monkeypatch.setenv("CI", "1")
+    assert android_sdk.device_skin(device_type) is None

@@ -27,16 +27,16 @@ class JDK(ManagedTool):
         super().__init__(tools=tools)
         self.java_home = java_home
 
-    @property
-    def OpenJDK_download_url(self):
-        """The OpenJDK download URL appropriate for the current machine."""
+    def _openjdk_platform_arch_extension(self) -> tuple[str, str, str]:
+        """The (platform, arch, extension) triple for the OpenJDK asset appropriate for
+        the current machine."""
         system_arch = self.tools.host_arch
         # use a 32bit JDK if using 32bit Python on 64bit hardware
         if self.tools.is_32bit_python and self.tools.host_arch == "aarch64":
             system_arch = "armv7l"
 
         try:
-            platform, arch, extension = {
+            return {
                 "Darwin": {
                     "arm64": ("mac", "aarch64", "tar.gz"),
                     "x86_64": ("mac", "x64", "tar.gz"),
@@ -54,12 +54,43 @@ class JDK(ManagedTool):
         except KeyError as e:
             raise IncompatibleToolError(tool=self.full_name, env_var="JAVA_HOME") from e
 
+    @property
+    def openjdk_download_url(self):
+        """The OpenJDK download URL appropriate for the current machine."""
+        platform, arch, extension = self._openjdk_platform_arch_extension()
         return (
             f"https://github.com/adoptium/temurin{self.JDK_MAJOR_VER}-binaries/"
             f"releases/download/jdk-{self.JDK_RELEASE}+{self.JDK_BUILD}/"
             f"OpenJDK{self.JDK_MAJOR_VER}U-jdk_{arch}_{platform}_hotspot_"
             f"{self.JDK_RELEASE}_{self.JDK_BUILD}.{extension}"
         )
+
+    @property
+    def openjdk_download_hash(self) -> str:
+        """The expected sha256 hash of the OpenJDK download for the current machine."""
+        platform, arch, _ = self._openjdk_platform_arch_extension()
+        hash = {
+            ("mac", "aarch64"): (
+                "856059de21518c2ff6eba6126ffc93390affe363c3ee205b3146a3bac3be0aa5"
+            ),
+            ("mac", "x64"): (
+                "a2a7bfd3a767fcaf35a2e96cc562e6a63cd695e08c1a896222303c4e978da3d6"
+            ),
+            ("linux", "arm"): (
+                "a0129be48dfbd16b7c6a158bf9e91683be2e292c473085294a6d436bbc5f4ea9"
+            ),
+            ("linux", "aarch64"): (
+                "dc29ca6d35beb4419b4b00419b8a3dfbf5ae551e1ae2b046b516d9a579d04533"
+            ),
+            ("linux", "x64"): (
+                "992f96e7995075ac7636bb1a8de52b0c61d71ed3137fafc979ab96b4ab78dd75"
+            ),
+            ("windows", "x64"): (
+                "dcf0064efec7e515a5e3b56e7532f1a1c125510303c6c9e60af8878e3f7347fe"
+            ),
+        }[(platform, arch)]
+
+        return f"sha256:{hash}"
 
     @classmethod
     def version_from_path(cls, tools: ToolCache, java_path: str | Path) -> str:
@@ -105,7 +136,6 @@ class JDK(ManagedTool):
             return tools.java
 
         java = None
-        install_message = None
 
         if java_home := tools.os.environ.get("JAVA_HOME", ""):
             tools.console.debug("Evaluating JAVA_HOME...", prefix=cls.full_name)
@@ -115,95 +145,79 @@ class JDK(ManagedTool):
                 if version_str.split(".")[0] == cls.JDK_MAJOR_VER:
                     java = JDK(tools, java_home=Path(java_home))
                 else:
-                    install_message = f"""
-*************************************************************************
-** WARNING: JAVA_HOME does not point to a Java {cls.JDK_MAJOR_VER} JDK            **
-*************************************************************************
+                    tools.console.warning_banner(
+                        f"JAVA_HOME does not point to a Java {cls.JDK_MAJOR_VER} JDK",
+                        f"""
+                            Android requires a Java {cls.JDK_MAJOR_VER} JDK, but the
+                            location pointed to by the JAVA_HOME environment variable:
 
-    Android requires a Java {cls.JDK_MAJOR_VER} JDK, but the location pointed to by the
-    JAVA_HOME environment variable:
+                                {java_home}
 
-    {java_home}
+                            isn't a Java {cls.JDK_MAJOR_VER} JDK (it appears to be Java
+                            {version_str}).
 
-    isn't a Java {cls.JDK_MAJOR_VER} JDK (it appears to be Java {version_str}).
-
-    Briefcase will proceed using its own JDK instance.
-
-*************************************************************************
-"""
-
+                            Briefcase will proceed using its own JDK instance.
+                        """,
+                    )
             except OSError:
-                install_message = f"""
-*************************************************************************
-** WARNING: JAVA_HOME does not point to a JDK                          **
-*************************************************************************
+                tools.console.warning_banner(
+                    "JAVA_HOME does not point to a JDK",
+                    f"""
+                        The location pointed to by the JAVA_HOME environment variable:
 
-    The location pointed to by the JAVA_HOME environment variable:
+                            {java_home}
 
-    {java_home}
+                        does not appear to be a JDK. It may be a Java Runtime
+                        Environment.
 
-    does not appear to be a JDK. It may be a Java Runtime Environment.
+                        If JAVA_HOME is a JDK, ensure it is the root directory of the
+                        JDK instance such that $JAVA_HOME/bin/javac is a valid filepath.
 
-    If JAVA_HOME is a JDK, ensure it is the root directory of the JDK
-    instance such that $JAVA_HOME/bin/javac is a valid filepath.
-
-    Briefcase will proceed using its own JDK instance.
-
-*************************************************************************
-"""
-
+                        Briefcase will proceed using its own JDK instance.
+                    """,
+                )
             except subprocess.CalledProcessError:
-                install_message = f"""
-*************************************************************************
-** WARNING: Unable to invoke the Java compiler                         **
-*************************************************************************
+                tools.console.warning_banner(
+                    "Unable to invoke the Java compiler",
+                    f"""
+                        Briefcase received an unexpected error when trying to invoke
+                        javac, the Java compiler, at the location indicated by the
+                        JAVA_HOME environment variable.
 
-    Briefcase received an unexpected error when trying to invoke javac,
-    the Java compiler, at the location indicated by the JAVA_HOME
-    environment variable.
+                        Briefcase will continue by downloading and using its own JDK.
 
-    Briefcase will continue by downloading and using its own JDK.
+                        Please report this as a bug at:
 
-    Please report this as a bug at:
+                            https://github.com/beeware/briefcase/issues/new
 
-        https://github.com/beeware/briefcase/issues/new
+                        In your report, please including the output from running:
 
+                            {java_home}/bin/javac -version
 
-    In your report, please including the output from running:
-
-        {java_home}/bin/javac -version
-
-    from the command prompt.
-
-*************************************************************************
-"""
-
+                        from the command prompt.
+                    """,
+                )
             except IndexError:
-                install_message = f"""
-*************************************************************************
-** WARNING: Unable to determine the version of Java that is installed  **
-*************************************************************************
+                tools.console.warning_banner(
+                    "Unable to determine the version of Java that is installed",
+                    f"""
+                        Briefcase was unable to interpret the version information
+                        returned by the Java compiler at the location indicated by the
+                        JAVA_HOME environment variable.
 
-    Briefcase was unable to interpret the version information returned
-    by the Java compiler at the location indicated by the JAVA_HOME
-    environment variable.
+                        Briefcase will continue by downloading and using its own JDK.
 
-    Briefcase will continue by downloading and using its own JDK.
+                        Please report this as a bug at:
 
-    Please report this as a bug at:
+                            https://github.com/beeware/briefcase/issues/new
 
-        https://github.com/beeware/briefcase/issues/new
+                        In your report, please including the output from running:
 
+                            {java_home}/bin/javac -version
 
-    In your report, please including the output from running:
-
-        {java_home}/bin/javac -version
-
-    from the command prompt.
-
-*************************************************************************
-"""
-
+                        from the command prompt.
+                    """,
+                )
         # macOS has a helpful system utility to determine JAVA_HOME. Try it.
         elif tools.host_os == "Darwin":
             tools.console.debug(
@@ -227,10 +241,6 @@ class JDK(ManagedTool):
                     pass  # do not alert user if macOS found an unqualified JDK
 
         if java is None:
-            # Inform the user if the user-specified JDK wasn't valid
-            if install_message:
-                tools.console.warning(install_message)
-
             # Use the Briefcase JDK install
             java_home = tools.base_path / cls.JDK_INSTALL_DIR_NAME
 
@@ -281,9 +291,10 @@ class JDK(ManagedTool):
     def install(self):
         """Download and install a JDK."""
         jdk_zip_path = self.tools.file.download(
-            url=self.OpenJDK_download_url,
+            url=self.openjdk_download_url,
             download_path=self.tools.base_path,
             role=f"Java {self.JDK_MAJOR_VER} JDK",
+            expected_hash=self.openjdk_download_hash,
         )
 
         with self.tools.console.wait_bar("Installing OpenJDK..."):

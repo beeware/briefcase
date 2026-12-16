@@ -2,24 +2,13 @@ import errno
 import re
 import subprocess
 import sys
+import tomllib
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from textwrap import dedent, indent
 from typing import Any
 from zipfile import ZipFile
-
-from briefcase.console import Console
-from briefcase.exceptions import (
-    BriefcaseCommandError,
-    BriefcaseConfigError,
-    UnsupportedCommandError,
-)
-
-if sys.version_info >= (3, 11):  # pragma: no-cover-if-lt-py311
-    import tomllib
-else:  # pragma: no-cover-if-gte-py311
-    import tomli as tomllib
 
 import tomli_w
 
@@ -34,6 +23,12 @@ from briefcase.commands import (
     UpdateCommand,
 )
 from briefcase.config import FinalizedAppConfig
+from briefcase.console import Console
+from briefcase.exceptions import (
+    BriefcaseCommandError,
+    BriefcaseConfigError,
+    UnsupportedCommandError,
+)
 
 # Banner templates (Constants used in write_inserts)
 HTML_BANNER = (
@@ -55,6 +50,7 @@ class StaticWebMixin:
     output_format = "static"
     platform = "web"
     platform_target_version = "0.3.21"
+    app_template_hash = "sha1:ba852d00086e00925cf8f7ea68aced60fd3a7e3c"
 
     def project_path(self, app):
         return self.bundle_path(app) / "www"

@@ -5,7 +5,6 @@ class TogaGuiBootstrap(BaseGuiBootstrap):
     def app_source(self):
         return '''\
 import toga
-from toga.style.pack import COLUMN, ROW
 
 
 class {{ cookiecutter.class_name }}(toga.App):
@@ -48,21 +47,16 @@ test_requires = [
 
     def pyproject_table_macOS(self):
         return """\
-universal_build = true
 requires = [
-    "toga-cocoa~=0.5.0",
-    "std-nslog~=1.0.3",
+    "toga-cocoa~=0.6.0",
+    "std-nslog~=2.0.0; python_version < '3.14'",
 ]
 """
 
     def pyproject_table_linux(self):
         return """\
 requires = [
-    "toga-gtk~=0.5.0",
-    # PyGObject 3.52.1 enforces a requirement on libgirepository-2.0-dev. This library
-    # isn't available on Debian 12/Ubuntu 22.04. If you don't need to support those (or
-    # older) releases, you can remove this version pin. See beeware/toga#3143.
-    "pygobject < 3.52.1",
+    "toga-gtk~=0.6.0",
 ]
 """
 
@@ -71,25 +65,16 @@ requires = [
 system_requires = [
     # Needed to compile pycairo wheel
     "libcairo2-dev",
-    # One of the following two packages are needed to compile PyGObject wheel. If you
-    # remove the pygobject pin in the requires list, you should also change to the
-    # version 2.0 of the girepository library. See beeware/toga#3143.
-    "libgirepository1.0-dev",
-    # "libgirepository-2.0-dev",
+    "libgirepository-2.0-dev",
 ]
 
 system_runtime_requires = [
     # Needed to provide GTK and its GI bindings
     "gir1.2-gtk-3.0",
-    # One of the following two packages are needed to use PyGObject at runtime. If you
-    # remove the pygobject pin in the requires list, you should also change to the
-    # version 2.0 of the girepository library. See beeware/toga#3143.
-    "libgirepository-1.0-1",
-    # "libgirepository-2.0-0",
+    "libgirepository-2.0-0",
     # Dependencies that GTK looks for at runtime
     "libcanberra-gtk3-module",
     # Needed to provide WebKit2 at runtime
-    # Note: Debian 11 requires gir1.2-webkit2-4.0 instead
     # "gir1.2-webkit2-4.1",
 ]
 """
@@ -111,7 +96,7 @@ system_runtime_requires = [
     # Dependencies that GTK looks for at runtime
     "libcanberra-gtk3",
     # Needed to provide WebKit2 at runtime
-    # "webkit2gtk3",
+    # "webkit2gtk4.1",
 ]
 """
 
@@ -191,32 +176,31 @@ linuxdeploy_plugins = [
     def pyproject_table_linux_flatpak(self):
         return """\
 flatpak_runtime = "org.gnome.Platform"
-flatpak_runtime_version = "48"
+flatpak_runtime_version = "51"
 flatpak_sdk = "org.gnome.Sdk"
 """
 
     def pyproject_table_windows(self):
         return """\
 requires = [
-    "toga-winforms~=0.5.0",
+    "toga-winforms~=0.6.0",
 ]
 """
 
     def pyproject_table_iOS(self):
         return """\
 requires = [
-    "toga-iOS~=0.5.0",
-    "std-nslog~=1.0.3",
+    "toga-iOS~=0.6.0",
 ]
 """
 
     def pyproject_table_android(self):
         return '''\
 requires = [
-    "toga-android~=0.5.0",
+    "toga-android~=0.6.0",
 ]
 
-base_theme = "Theme.MaterialComponents.Light.DarkActionBar"
+base_theme = "Theme.Material3.DayNight"
 
 build_gradle_dependencies = [
     "com.google.android.material:material:1.13.0",
@@ -237,6 +221,6 @@ build_gradle_dependencies = [
     def pyproject_table_web(self):
         return """\
 requires = [
-    "toga-web~=0.5.0",
+    "toga-web~=0.6.0",
 ]
 """

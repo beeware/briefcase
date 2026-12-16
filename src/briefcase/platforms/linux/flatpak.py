@@ -23,6 +23,8 @@ class LinuxFlatpakMixin(LinuxMixin):
     supported_host_os: Collection[str] = {"Linux"}
     supported_host_os_reason = "Flatpaks can only be built on Linux."
     platform_target_version = "0.3.20"
+    hidden_app_properties: Collection[str] = {"permission", "finish_arg"}
+    app_template_hash = "sha1:257e45b458422f9f91ba3c4cf977ac9c9ced0405"
 
     def binary_path(self, app):
         # Flatpak doesn't really produce an identifiable "binary" as part of its
@@ -97,18 +99,20 @@ Your application configuration must provide values for
 `flatpak_sdk`, `flatpak_runtime`, and `flatpak_runtime_version`.
 """) from e
 
+    def flatpak_base(self, app):
+        return getattr(app, "flatpak_base", None)
 
-class LinuxFlatpakCreateCommand(LinuxFlatpakMixin, CreateCommand):
-    description = "Create and populate a Linux Flatpak."
-    hidden_app_properties: Collection[str] = {"permission", "finish_arg"}
+    def flatpak_base_version(self, app):
+        try:
+            return app.flatpak_base_version
+        except AttributeError as e:
+            if self.flatpak_base(app) is not None:
+                raise BriefcaseConfigError("""\
+The App specifies a Flatpak base without a version.
 
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Add flatpak runtime/SDK details to the app template."""
-        return {
-            "flatpak_runtime": self.flatpak_runtime(app),
-            "flatpak_runtime_version": self.flatpak_runtime_version(app),
-            "flatpak_sdk": self.flatpak_sdk(app),
-        }
+Your application configuration must provide a value for `flatpak_base_version`
+if `flatpak_base` is defined.
+""") from e
 
     def permissions_context(
         self,
@@ -148,6 +152,20 @@ class LinuxFlatpakCreateCommand(LinuxFlatpakMixin, CreateCommand):
             "finish_args": finish_args,
         }
 
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Add flatpak runtime/SDK details to the app template."""
+        return {
+            "flatpak_runtime": self.flatpak_runtime(app),
+            "flatpak_runtime_version": self.flatpak_runtime_version(app),
+            "flatpak_sdk": self.flatpak_sdk(app),
+            "flatpak_base": self.flatpak_base(app),
+            "flatpak_base_version": self.flatpak_base_version(app),
+        }
+
+
+class LinuxFlatpakCreateCommand(LinuxFlatpakMixin, CreateCommand):
+    description = "Create and populate a Linux Flatpak."
+
 
 class LinuxFlatpakUpdateCommand(LinuxFlatpakCreateCommand, UpdateCommand):
     description = "Update an existing Linux Flatpak."
@@ -185,6 +203,8 @@ class LinuxFlatpakBuildCommand(LinuxFlatpakMixin, BuildCommand):
             runtime=self.flatpak_runtime(app),
             runtime_version=self.flatpak_runtime_version(app),
             sdk=self.flatpak_sdk(app),
+            base=self.flatpak_base(app),
+            base_version=self.flatpak_base_version(app),
         )
 
         self.console.info("Building Flatpak...", prefix=app.app_name)

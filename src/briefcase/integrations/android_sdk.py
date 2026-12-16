@@ -12,7 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from briefcase.config import PEP508_NAME_RE
+from briefcase.config import PEP508_NAME_RE, FinalizedAppConfig
+from briefcase.console import Console
 from briefcase.exceptions import (
     BriefcaseCommandError,
     IncompatibleToolError,
@@ -30,15 +31,56 @@ DEVICE_NOT_FOUND = re.compile(r"^error: device '[^']*' not found")
 def create_avd_validator(emulators):
     def _validate_avd_name(avd):
         if not PEP508_NAME_RE.match(avd):
-            raise ValueError(
-                "An emulator name may only contain "
-                "letters, numbers, hyphens and underscores."
-            )
+            raise ValueError("This emulator name is not a valid Python package name.")
         elif avd in emulators:
             raise ValueError(f"An emulator named '{avd}' already exists.")
         return True
 
     return _validate_avd_name
+
+
+def parse_system_image(package: str) -> tuple[str, str, str]:
+    """Parse a system image package identifier into its components.
+
+    :param package: e.g. "system-images;android-31;default;x86_64"
+    :returns: A tuple of (api_level, image_type, abi) or None if invalid.
+    """
+    parts = package.split(";")
+    if len(parts) != 4 or parts[0] != "system-images":
+        return None
+    return parts[1], parts[2], parts[3]
+
+
+def default_avd_name(device_type: str, system_image: str) -> str:
+    """Construct an AVD name for a device based on the device type and system image.
+
+    The skin will generally match the device type, so it will be a useful base
+    name. If the skin is None, a derivative of "beePhone" is used as the name.
+    """
+    device_name = {
+        "small_phone": "beePhone",
+        "medium_phone": "beePhoneXL",
+        "medium_tablet": "beePad",
+    }.get(device_type, device_type)
+
+    return parse_system_image(system_image)[0].replace("android", device_name)
+
+
+def api_level_sort_key(api_level: str) -> tuple[int, ...]:
+    """Sort key for API level strings, e.g. "android-34.1" -> (34, 1).
+
+    :raises ValueError: if the string is not "android-" followed by a dot-separated
+        sequence of at least one integer.
+    """
+    prefix = "android-"
+    if not api_level.startswith("android-"):
+        raise ValueError(api_level)
+    parts = api_level.removeprefix(prefix).split(".")
+
+    try:
+        return tuple(int(part) for part in parts)
+    except ValueError as e:
+        raise ValueError(api_level) from e
 
 
 class AndroidDeviceNotAuthorized(BriefcaseCommandError):
@@ -63,10 +105,17 @@ class AndroidSDK(ManagedTool):
     name = "android_sdk"
     full_name = "Android SDK"
 
-    # Latest version for Command-Line Tools download as of May 2025
-    # **Be sure the gradle.rst docs stay in sync with version updates here**
-    SDK_MANAGER_DOWNLOAD_VER = "13114758"
-    SDK_MANAGER_VER = "19.0"
+    # The latest URLs for the command-line tools can be found at
+    # https://developer.android.com/studio#command-line-tools-only. Hashes are also
+    # listed there, and should be copied into cmdline_tools_hash. Older versions are
+    # listed in https://dl.google.com/android/repository/repository2-2.xml.
+    SDK_MANAGER_DOWNLOAD_VER = "15641748"
+
+    # The user-visible version number is in source.properties in the ZIP. 21 is the last
+    # version before they started transitioning to the `android` command, which adds
+    # complications both for downloading (macOS has separate URLs for x86_64 and arm64)
+    # and running (package listings use a different format).
+    SDK_MANAGER_VER = "21.0"
 
     def __init__(self, tools: ToolCache, root_path: Path):
         super().__init__(tools=tools)
@@ -76,9 +125,9 @@ class AndroidSDK(ManagedTool):
         # A wrapper for testing purposes
         self.sleep = time.sleep
 
-    @property
-    def cmdline_tools_url(self) -> str:
-        """The Android SDK Command-Line Tools URL appropriate for the current machine.
+    def _cmdline_tools_platform_name(self) -> str:
+        """The platform name Google uses for command-line tools downloads for the
+        current machine.
 
         The SDK largely only supports typical development environments; if a machine is
         using an unsupported architecture, `sdkmanager` will error while installing the
@@ -86,7 +135,7 @@ class AndroidSDK(ManagedTool):
         that are unsupported by sdkmanager, users can set up their own SDK install.
         """
         try:
-            platform_name = {
+            return {
                 "Darwin": {
                     "arm64": "mac",
                     "x86_64": "mac",
@@ -103,10 +152,26 @@ class AndroidSDK(ManagedTool):
                 tool=self.full_name, env_var="ANDROID_HOME"
             ) from None
 
+    @property
+    def cmdline_tools_url(self) -> str:
+        """The Android SDK Command-Line Tools URL appropriate for the current
+        machine."""
+        platform_name = self._cmdline_tools_platform_name()
         return (
             f"https://dl.google.com/android/repository/"
             f"commandlinetools-{platform_name}-{self.SDK_MANAGER_DOWNLOAD_VER}_latest.zip"
         )
+
+    @property
+    def cmdline_tools_hash(self) -> str:
+        """The expected sha256 hash of the command-line tools download for the current
+        machine."""
+        hash = {
+            "mac": "a2253766e128f6d4ff594d23857b67f52028a7e8773b2634dcc3d3e60d13b290",
+            "linux": "a66d5ef0238fc0162e9c1446602ce0dd41702d4dd7a94d2ce42d12b7f80baf7e",
+            "win": "f911b4f03fbee117e2d22edb5f51a5efeae4e8c8aa78bb6bd3de4862ae299da6",
+        }[self._cmdline_tools_platform_name()]
+        return f"sha256:{hash}"
 
     @property
     def cmdline_tools_path(self) -> Path:
@@ -143,7 +208,19 @@ class AndroidSDK(ManagedTool):
         return self.dot_android_path / "avd"
 
     def avd_config_filename(self, avd: str) -> Path:
-        return self.avd_path / f"{avd}.avd/config.ini"
+        metadata = self._read_avd_config(avd, self.avd_path / f"{avd}.ini")
+
+        # Match the emulator's preference for a valid relative path. Android Studio
+        # can rename an AVD without renaming its content directory.
+        if relative_path := metadata.get("path.rel"):
+            avd_dir = self.dot_android_path / relative_path
+            if avd_dir.is_dir():
+                return avd_dir / "config.ini"
+
+        if absolute_path := metadata.get("path"):
+            return Path(absolute_path) / "config.ini"
+
+        raise BriefcaseCommandError(f"Unable to read configuration of AVD @{avd}")
 
     @property
     def env(self) -> dict[str, str]:
@@ -177,16 +254,85 @@ class AndroidSDK(ManagedTool):
             ) from None
 
     @property
-    def DEFAULT_DEVICE_TYPE(self) -> str:
-        return "pixel"
+    def device_types(self) -> dict[str, str]:
+        "A mapping of known device types to a human descriptor"
+        return {
+            "pixel_6": "Pixel 6",
+            "pixel_6_pro": "Pixel 6 pro",
+            "pixel_6a": "Pixel 6a",
+            "pixel_7": "Pixel 7",
+            "pixel_7_pro": "Pixel 7 Pro",
+            "pixel_7a": "Pixel 7a",
+            "pixel_8": "Pixel 8",
+            "pixel_8_pro": "Pixel 8 Pro",
+            "pixel_8a": "Pixel 8a",
+            "pixel_9": "Pixel 9",
+            "pixel_9_pro": "Pixel 9 Pro",
+            "pixel_9_pro_fold": "Pixel 9 Pro Fold",
+            "pixel_9_pro_xl": "Pixel 9 Pro XL",
+            "pixel_10": "Pixel 10",
+            "pixel_10_pro": "Pixel 10 Pro",
+            "pixel_10_pro_fold": "Pixel 10 Pro Fold",
+            "pixel_10_pro_xl": "Pixel 10 Pro XL",
+            "pixel_fold": "Pixel Fold",
+            "pixel_tablet": "Pixel Tablet",
+            "small_phone": "Generic small phone",
+            "medium_phone": "Generic medium phone",
+            "medium_tablet": "Generic medium tablet",
+        }
+
+    def device_skin(self, device_type: str) -> str | None:
+        """Return the skin for the given device type.
+
+        Skins are mostly cosmetic; as long the skin DPI matches the device DPI,
+        the behavior of the emulator is unchanged whether a skin is used or not.
+        This method returns a compatible skin for the given device type.
+
+        For most devices, the skin name is the same as the device type. The
+        "small_phone", "medium_phone" and "medium_tablet" are test devices that
+        don't have any API level restrictions, and don't have skins.
+
+        Downloading the skin under CI conditions can trigger download rate
+        limits, so if a CI environment is detected, we disable the use of skins.
+        """
+        if "CI" in os.environ:
+            return None
+
+        if device_type in {"small_phone", "medium_phone", "medium_tablet"}:
+            return None
+
+        return device_type
 
     @property
-    def DEFAULT_DEVICE_SKIN(self) -> str:
-        return "pixel_7_pro"
+    def DEFAULT_DEVICE_TYPE(self) -> str:
+        return "small_phone"
+
+    @property
+    def DEFAULT_API_LEVEL(self) -> str:
+        """An API level whose default image type is known to work well."""
+        return "android-31"
+
+    @property
+    def DEFAULT_IMAGE_TYPES(self) -> list[str]:
+        """Default system image types, highest priority first. Every API level we offer
+        should have at least one of these types.
+        """
+        return [
+            # Available on all API levels except for some of the newest ones.
+            "default",
+            # Comes with some closed-source Google apps.
+            "google_apis",
+            # Same as google_apis, but uses 16 KB pages. Not all packages are compatible
+            # with this yet, but it's the only option on some of the newest API levels.
+            "google_apis_ps16k",
+        ]
 
     @property
     def DEFAULT_SYSTEM_IMAGE(self) -> str:
-        return f"system-images;android-31;default;{self.emulator_abi}"
+        return (
+            f"system-images;{self.DEFAULT_API_LEVEL}"
+            f";{self.DEFAULT_IMAGE_TYPES[0]};{self.emulator_abi}"
+        )
 
     @classmethod
     def sdk_path_from_env(cls, tools: ToolCache) -> tuple[str | None, str | None]:
@@ -206,27 +352,22 @@ class AndroidSDK(ManagedTool):
 
         if android_home:
             if android_sdk_root and android_sdk_root != android_home:
-                tools.console.warning(
+                tools.console.warning_banner(
+                    "ANDROID_HOME and ANDROID_SDK_ROOT are inconsistent",
                     f"""
-*************************************************************************
-** WARNING: ANDROID_HOME and ANDROID_SDK_ROOT are inconsistent         **
-*************************************************************************
+                        The ANDROID_HOME and ANDROID_SDK_ROOT environment variables
+                        are set to different paths:
 
-    The ANDROID_HOME and ANDROID_SDK_ROOT environment variables are set
-    to different paths:
+                          ANDROID_HOME:     {android_home}
+                          ANDROID_SDK_ROOT: {android_sdk_root}
 
-        ANDROID_HOME:     {android_home}
-        ANDROID_SDK_ROOT: {android_sdk_root}
+                        Briefcase will ignore ANDROID_SDK_ROOT and only use the path
+                        specified by ANDROID_HOME.
 
-    Briefcase will ignore ANDROID_SDK_ROOT and only use the path
-    specified by ANDROID_HOME.
-
-    You should update your environment configuration to either not set
-    ANDROID_SDK_ROOT, or set both environment variables to the same
-    path.
-
-*************************************************************************
-"""
+                        You should update your environment configuration to either
+                        not set ANDROID_SDK_ROOT, or set both environment variables
+                        to the samepath.
+                    """,
                 )
             sdk_root = android_home
             sdk_source = "ANDROID_HOME"
@@ -276,23 +417,19 @@ class AndroidSDK(ManagedTool):
 
             if sdk.exists():
                 if sdk_source_env == "ANDROID_SDK_ROOT":
-                    tools.console.warning(
+                    tools.console.warning_banner(
+                        "Using Android SDK from ANDROID_SDK_ROOT",
                         """
-*************************************************************************
-** WARNING: Using Android SDK from ANDROID_SDK_ROOT                    **
-*************************************************************************
+                            Briefcase is using the Android SDK specified by
+                            the ANDROID_SDK_ROOT environment variable.
 
-    Briefcase is using the Android SDK specified by the ANDROID_SDK_ROOT
-    environment variable.
+                            Android has deprecated ANDROID_SDK_ROOT in favor of the
+                            ANDROID_HOME environment variable.
 
-    Android has deprecated ANDROID_SDK_ROOT in favor of the
-    ANDROID_HOME environment variable.
-
-    Update your environment configuration to set ANDROID_HOME instead of
-    ANDROID_SDK_ROOT to ensure future compatibility.
-
-*************************************************************************
-"""
+                            Update your environment configuration to set
+                            ANDROID_HOME instead of ANDROID_SDK_ROOT to ensure
+                            future compatibility.
+                        """,
                     )
             elif sdk.cmdline_tools_path.parent.exists():
                 # a cmdline-tools directory exists,
@@ -300,50 +437,42 @@ class AndroidSDK(ManagedTool):
                 # Try to install the required version using the 'latest' version.
                 if not sdk.install_cmdline_tools():
                     sdk = None
-                    tools.console.warning(
+                    tools.console.warning_banner(
+                        "Incompatible Command-Line Tools Version",
                         f"""
-*************************************************************************
-** WARNING: Incompatible Command-Line Tools Version                    **
-*************************************************************************
+                            The Android SDK specified by {sdk_source_env} at:
 
-    The Android SDK specified by {sdk_source_env} at:
+                              {sdk_root_env}
 
-    {sdk_root_env}
+                            does not contain Command-Line Tools version
+                            {cls.SDK_MANAGER_VER}. Briefcase requires this version to be
+                            installed to use an external Android SDK. Use Android
+                            Studio's SDK Manager to install it.
 
-    does not contain Command-Line Tools version {cls.SDK_MANAGER_VER}. Briefcase
-    requires this version to be installed to use an external Android SDK.
-    Use Android Studio's SDK Manager to install it.
-
-    Briefcase will proceed using its own SDK instance.
-
-*************************************************************************
-"""
+                            Briefcase will proceed using its own SDK instance.
+                        """,
                     )
             else:
-                tools.console.warning(
+                tools.console.warning_banner(
+                    f"{sdk_source_env} does not point to an Android SDK",
                     f"""
-*************************************************************************
-** {f"WARNING: {sdk_source_env} does not point to an Android SDK":67} **
-*************************************************************************
+                        The location pointed to by the {sdk_source_env} environment
+                        variable:
 
-    The location pointed to by the {sdk_source_env} environment
-    variable:
+                          {sdk_root_env}
 
-    {sdk_root_env}
+                        doesn't appear to contain an Android SDK with the Command-line
+                        Tools installed.
 
-    doesn't appear to contain an Android SDK with the Command-line Tools installed.
+                        If {sdk_source_env} is an Android SDK, ensure it is the root
+                        directory of the Android SDK instance such that:
 
-    If {sdk_source_env} is an Android SDK, ensure it is the root directory
-    of the Android SDK instance such that
+                            ${sdk_source_env}{os.sep}{sdk.sdkmanager_path.relative_to(sdk.root_path)}
 
-    ${sdk_source_env}{os.sep}{sdk.sdkmanager_path.relative_to(sdk.root_path)}
+                        is a valid filepath.
 
-    is a valid filepath.
-
-    Briefcase will proceed using its own SDK instance.
-
-*************************************************************************
-"""
+                        Briefcase will proceed using its own SDK instance.
+                    """,
                 )
                 sdk = None
 
@@ -411,6 +540,7 @@ class AndroidSDK(ManagedTool):
             url=self.cmdline_tools_url,
             download_path=self.tools.base_path,
             role="Android SDK Command-Line Tools",
+            expected_hash=self.cmdline_tools_hash,
         )
 
         # The cmdline-tools package *must* be installed as:
@@ -541,24 +671,19 @@ its output for errors.
             not self.cmdline_tools_path.parent.exists()
             and (self.root_path / "tools").exists()
         ):
-            self.tools.console.warning(
+            self.tools.console.warning_banner(
+                "Upgrading Android SDK tools",
                 f"""
-*************************************************************************
-** WARNING: Upgrading Android SDK tools                                **
-*************************************************************************
+                    Briefcase needs to replace the older Android SDK Tools with the
+                    newer Android SDK Command-Line Tools. This will involve some large
+                    downloads, as well as re-accepting the licenses for the Android
+                    SDKs.
 
-    Briefcase needs to replace the older Android SDK Tools with the
-    newer Android SDK Command-Line Tools. This will involve some large
-    downloads, as well as re-accepting the licenses for the Android
-    SDKs.
-
-    Any emulators created with the older Android SDK Tools will not be
-    compatible with the new tools. You will need to create new
-    emulators. Old emulators can be removed by deleting the files
-    in {self.avd_path} matching the emulator name.
-
-*************************************************************************
-"""
+                    Any emulators created with the older Android SDK Tools will not be
+                    compatible with the new tools. You will need to create new
+                    emulators. Old emulators can be removed by deleting the files
+                    in {self.avd_path} matching the emulator name.
+                """,
             )
             self.tools.shutil.rmtree(self.root_path)
 
@@ -694,21 +819,16 @@ connection.
             # Convert the path into a system image name, and verify it.
             self.verify_system_image(";".join(system_image_path.parts))
         except KeyError:
-            self.tools.console.warning(
+            self.tools.console.warning_banner(
+                "Unable to determine AVD system image",
                 f"""
-*************************************************************************
-** WARNING: Unable to determine AVD system image                       **
-*************************************************************************
+                    Briefcase was unable to determine the system image of the Android
+                    emulator AVD {avd!r} from it's configuration file.
 
-    Briefcase was unable to determine the system image of the Android
-    emulator AVD {avd!r} from it's configuration file.
-
-    Briefcase will proceed assuming the emulator is correctly
-    configured. If you experience any problems running the emulator,
-    this may be the cause of the problem.
-
-*************************************************************************
-"""
+                    Briefcase will proceed assuming the emulator is correctly
+                    configured. If you experience any problems running the emulator,
+                    this may be the cause of the problem.
+                """,
             )
 
         try:
@@ -717,21 +837,16 @@ connection.
             if skin_path == Path("_no_skin"):
                 self.tools.console.debug("Emulator does not use a skin.")
             elif skin_path != Path("skins") / skin:
-                self.tools.console.warning(
+                self.tools.console.warning_banner(
+                    "Unrecognized device skin",
                     f"""
-*************************************************************************
-** WARNING: Unrecognized device skin                                   **
-*************************************************************************
+                        Briefcase does not recognize the skin {skin!r} used by the
+                        Android emulator AVD {avd!r}.
 
-    Briefcase does not recognize the skin {skin!r} used by the
-    Android emulator AVD {avd!r}.
-
-    Briefcase will proceed assuming the emulator is correctly
-    configured. If you experience any problems running the emulator,
-    this may be the cause of the problem.
-
-*************************************************************************
-"""
+                        Briefcase will proceed assuming the emulator is correctly
+                        configured. If you experience any problems running the emulator,
+                        this may be the cause of the problem.
+                    """,
                 )
             else:
                 # Convert the path into a system image name, and verify it.
@@ -740,11 +855,68 @@ connection.
         except KeyError:
             self.tools.console.debug(f"Device {avd!r} doesn't define a skin.")
 
+    def list_available_system_images(self, min_api_level: int) -> set[str]:
+        """Returns a set of system image package identifiers available for the current
+        architecture and minimum Android version.
+
+        e.g., `{"system-images;android-31;default;x86_64"}`
+
+        :param min_api_level: The minimum Android API level to include.
+        """
+
+        try:
+            output = self.tools.subprocess.check_output(
+                [self.sdkmanager_path, "--list"],
+                env=self.env,
+            )
+        except subprocess.CalledProcessError as e:
+            raise BriefcaseCommandError(
+                "Unable to invoke the Android SDK manager"
+            ) from e
+
+        images = []
+        for line in output.splitlines():
+            package = line.split("|")[0].strip()
+            parsed = parse_system_image(package)
+            if parsed is None:
+                continue
+            api_level, _, abi = parsed
+            if abi != self.emulator_abi:
+                continue
+            try:
+                if api_level_sort_key(api_level)[0] < min_api_level:
+                    continue
+            except ValueError:
+                continue
+            images.append(package)
+        return set(images)
+
+    def list_installed_system_images(self) -> set[str]:
+        """Returns a set of installed system image package identifiers.
+
+        e.g., `{"system-images;android-31;default;x86_64"}`
+        """
+        try:
+            output = self.tools.subprocess.check_output(
+                [self.sdkmanager_path, "--list_installed"],
+                env=self.env,
+            )
+        except subprocess.CalledProcessError as e:
+            raise BriefcaseCommandError(
+                "Unable to invoke the Android SDK manager"
+            ) from e
+
+        return {
+            line.split("|")[0].strip()
+            for line in output.splitlines()
+            if line.strip().startswith("system-images")
+        }
+
     def verify_system_image(self, system_image: str):
         """Verify that the required system image is installed.
 
         :param system_image: The SDKManager identifier for the system image (e.g.,
-            ``"system-images;android-31;default;x86_64"``)
+            `"system-images;android-31;default;x86_64"`)
         """
         # Look for the directory named as a system image.
         # If it exists, we already have the system image.
@@ -756,30 +928,21 @@ connection.
             )
 
         if system_image_parts[-1] != self.emulator_abi:
-            self.tools.console.warning(
+            self.tools.console.warning_banner(
+                "Unexpected emulator ABI",
                 f"""
-*************************************************************************
-** WARNING: Unexpected emulator ABI                                    **
-*************************************************************************
+                    The system image {system_image!r} does not match the architecture of
+                    this computer ({self.emulator_abi}).
 
-    The system image {system_image!r}
-    does not match the architecture of this computer ({self.emulator_abi}).
-
-    Briefcase will proceed assuming the emulator is correctly
-    configured. If you experience any problems running the emulator,
-    this may be the cause of the problem.
-
-*************************************************************************
-"""
+                    Briefcase will proceed assuming the emulator is correctly
+                    configured. If you experience any problems running the emulator,
+                    this may be the cause of the problem.
+                """,
             )
 
-        # Convert the system image into a path where that system image
-        # would be expected, and see if the location exists.
-        system_image_path = self.root_path
-        for part in system_image_parts:
-            system_image_path = system_image_path / part
-
-        if system_image_path.exists():
+        # Use sdkmanager to verify the system image is fully installed,
+        # not just that the directory exists.
+        if system_image in self.list_installed_system_images():
             # Found the system image.
             return
 
@@ -827,6 +990,7 @@ connection.
             url=skin_url,
             download_path=self.root_path,
             role=f"{skin} device skin",
+            expected_hash="unverified:Android emulator skins do not have a checksum",
         )
 
         # Unpack skin archive
@@ -923,15 +1087,16 @@ connection.
         be validated, and then automatically selected.
 
         :param device_or_avd: The device or AVD to target. Can be a physical
-            device id (a hex string), an emulator id (``emulator-5554``), or an
-            emulator AVD name (``@robotfriend``), or a JSON payload describing
-            the properties of an emulator that will be created (e.g.,
-            ``'{"avd":"beePhone","device_type":"pixel","skin":"pixel_3a","system_image":"system-images;android-31;default;arm64-v8a"}'``)
-            If ``None``, the user will be asked to select a device from the list
-            available.
-        :returns: A tuple containing ``(device, name, avd)``. ``avd`` will only
+            device id (a hex string), an emulator id (`emulator-5554`), or an
+            emulator AVD name (`@robotfriend`), a JSON payload describing the
+            properties of an emulator that will be created (e.g.,
+            `'{"avd":"beePhone","device_type":"pixel_7","skin":"pixel_7","system_image":"system-images;android-31;default;arm64-v8a"}'`)
+            or `auto` to select an appropriate device automatically (creating
+            one if necessary). If `None`, the user will be asked to select a
+            device from the list available.
+        :returns: A tuple containing `(device, name, avd)`. `avd` will only
             be provided if an emulator with that AVD is not currently running.
-            If ``device`` is None, a new emulator should be created.
+            If `device` is None, a new emulator should be created.
         """
         # If the device_or_avd starts with "{", it's a definition for a new
         # emulator to be created.
@@ -1002,9 +1167,30 @@ connection.
                 choices[f"@{avd}"] = name
                 device_index[f"@{avd}"] = name
 
-        # If a device or AVD has been provided, check it against the available
-        # device list.
-        if device_or_avd:
+        if device_or_avd == "auto":
+            avd_name = default_avd_name(
+                self.DEFAULT_DEVICE_TYPE,
+                self.DEFAULT_SYSTEM_IMAGE,
+            )
+            default_avd = f"@{avd_name}"
+            try:
+                name = device_index[default_avd]
+            except KeyError:
+                # The default AVD doesn't exist; create it.
+                self._create_emulator(
+                    avd=avd_name,
+                    device_type=self.DEFAULT_DEVICE_TYPE,
+                    skin=self.device_skin(self.DEFAULT_DEVICE_TYPE),
+                    system_image=self.DEFAULT_SYSTEM_IMAGE,
+                )
+                name = f"{default_avd} (emulator)"
+
+            device = running_avds.get(avd_name)
+            return device, name, avd_name
+
+        elif device_or_avd:
+            # If a device or AVD has been provided, check it against the available
+            # device list.
             try:
                 name = device_index[device_or_avd]
 
@@ -1048,17 +1234,12 @@ connection.
                 options=choices,
             )
         except InputDisabled as e:
-            # If input is disabled, and there's only one actual simulator,
-            # select it. If there are no simulators, select "Create simulator"
-            if len(choices) <= 2:
-                choice = next(iter(choices))
-            else:
-                raise BriefcaseCommandError(
-                    """\
+            raise BriefcaseCommandError(
+                """\
 Input has been disabled; can't select a device to target.
-Use the -d/--device option to explicitly specify the device to use.
+Omit the `-d`/`--device` option, or use `-d auto`.
 """
-                ) from e
+            ) from e
 
         # Process the user's choice
         if choice == "-":
@@ -1107,41 +1288,103 @@ In future, you can specify this device by running:
 
         return device, name, avd
 
-    def create_emulator(self) -> str:
+    def create_emulator(self, app: FinalizedAppConfig) -> str:
         """Create a new Android emulator.
 
+        :param app: The config object for the app.
         :returns: The AVD of the newly created emulator.
         """
-        # Get the list of existing emulators
+
+        with self.tools.console.wait_bar(
+            "Listing available system images...", transient=True
+        ):
+            available_images = self.list_available_system_images(
+                min_api_level=app.min_os_version
+            )
+        if not available_images:
+            raise BriefcaseCommandError(
+                "\n".join(
+                    Console.dedent_and_wrap(
+                        f"""
+                        No Android system images are available for your architecture
+                        ({self.emulator_abi}).
+
+                        This may be caused by min_os_version being set higher than any
+                        available system image. Check the min_os_version setting in
+                        your pyproject.toml and re-run `briefcase run android`.
+                        """
+                    )
+                )
+            )
+
+        # Parse available images once for use in both selection questions.
+        parsed_images = [parse_system_image(img) for img in available_images]
+
+        # Ask the user to select an API level.
+        api_levels = sorted(
+            {api_level for api_level, _, _ in parsed_images},
+            key=api_level_sort_key,
+        )
+        api_level = self.tools.console.selection_question(
+            intro="Select the API level for the emulator:",
+            description="API level",
+            options=api_levels,
+            default=(
+                self.DEFAULT_API_LEVEL
+                if self.DEFAULT_API_LEVEL in api_levels
+                else api_levels[0]
+            ),
+        )
+
+        # Ask the user to select system image type for the chosen API level.
+        image_types = sorted(
+            image_type for level, image_type, _ in parsed_images if level == api_level
+        )
+        default_image_type = None
+        for t in self.DEFAULT_IMAGE_TYPES:
+            if t in image_types:
+                default_image_type = t
+                break
+
+        image_type = self.tools.console.selection_question(
+            intro="Select the system image type:",
+            description="Image type",
+            options=image_types,
+            default=default_image_type,
+        )
+
+        system_image = f"system-images;{api_level};{image_type};{self.emulator_abi}"
         emulators = set(self.emulators())
 
-        default_avd = "beePhone"
+        device_type = self.tools.console.selection_question(
+            intro="What type of device would you like to emulate?",
+            description="Device Type",
+            options=self.device_types,
+            default=self.DEFAULT_DEVICE_TYPE,
+        )
+        skin = self.device_skin(device_type)
+
+        default_avd = default_avd_base = default_avd_name(device_type, system_image)
         i = 1
         # Make sure the default name is unique
         while default_avd in emulators:
             i += 1
-            default_avd = f"beePhone{i}"
+            default_avd = f"{default_avd_base}-{i}"
 
         # Prompt for a device avd until a valid one is provided.
         avd = self.tools.console.text_question(
-            intro=f"""\
-You need to select a name for your new emulator. This is an identifier that
-can be used to start the emulator in future. It should follow the same naming
-conventions as a Python package (i.e., it may only contain letters, numbers,
-hyphens and underscores). If you don't provide a name, Briefcase will use the
-a default name '{default_avd}'.
-""",
+            intro=(
+                "You need to select a name for your new emulator. This is an "
+                "identifier that can be used to start the emulator in future. It "
+                "should follow the same naming conventions as a Python package (e.g. "
+                "it may only contain letters, numbers, dots, hyphens, and "
+                "underscores). If you don't provide a name, Briefcase will use the "
+                f"default name '{default_avd}'."
+            ),
             description="Emulator Name",
             default=default_avd,
             validator=create_avd_validator(emulators),
         )
-
-        # TODO: Provide a list of options for device types with matching skins
-        device_type = self.DEFAULT_DEVICE_TYPE
-        skin = self.DEFAULT_DEVICE_SKIN
-
-        # TODO: Provide a list of options for system images.
-        system_image = self.DEFAULT_SYSTEM_IMAGE
 
         self._create_emulator(
             avd=avd,
@@ -1176,13 +1419,14 @@ In future, you can specify this device by running:
 
         :param avd: The AVD for the new emulator
         :param device_type: The device type for the new emulator (e.g., "pixel")
-        :param skin: The skin for the new emulator to use (e.g., "pixel_3a")
+        :param skin: The skin for the new emulator to use (e.g., "pixel_3a").
+            `None` indicates a skinless emulator.
         :param system_image: The system image to use on the new emulator. (e.g.,
             "system-images;android-31;default;arm64-v8a")
         """
         if device_type is None:
             device_type = self.DEFAULT_DEVICE_TYPE
-            skin = self.DEFAULT_DEVICE_SKIN
+            skin = self.device_skin(device_type)
         if system_image is None:
             system_image = self.DEFAULT_SYSTEM_IMAGE
 
@@ -1247,10 +1491,14 @@ In future, you can specify this device by running:
 
         :params avd: The AVD whose config will be retrieved
         """
+        return self._read_avd_config(avd, self.avd_config_filename(avd))
+
+    def _read_avd_config(self, avd: str, path: Path) -> dict[str, str]:
+        """Read an AVD metadata or configuration file as key-value pairs."""
         # Parse the existing config into key-value pairs
         avd_config = {}
         try:
-            with self.avd_config_filename(avd).open("r", encoding="utf-8") as f:
+            with path.open("r", encoding="utf-8") as f:
                 for line in f:
                     try:
                         key, value = line.rstrip().split("=", 1)
@@ -1334,15 +1582,15 @@ Review the emulator output above for:
 
 Ensure your Android SDK is up-to-date by running:
 
-    $ briefcase upgrade {AndroidSDK.name}
+  $ briefcase upgrade {AndroidSDK.name}
 
 To review Google's general troubleshooting steps for the emulator, visit:
 
-    https://developer.android.com/studio/run/emulator-troubleshooting
+  https://developer.android.com/studio/run/emulator-troubleshooting
 
 You can also start the emulator manually by running:
 
-    $ {emulator_command}
+  $ {emulator_command}
 """
 
         failed_startup_error_msg = f"{{prologue}}\n{general_error_msg}"
@@ -1654,7 +1902,7 @@ class ADB:
     def avd_name(self) -> str | None:
         """Get the AVD name for the device.
 
-        :returns: The AVD name for the device; or ``None`` if the device isn't
+        :returns: The AVD name for the device; or `None` if the device isn't
             an emulator
         """
         try:
@@ -1720,18 +1968,60 @@ class ADB:
                 raise InvalidDeviceError("device id", self.device) from e
             raise
 
-    def install_apk(self, apk_path: str | Path):
+    def install_apk(self, apk_path: str | Path, package: str):
         """Install an APK file on an Android device.
 
         :param apk_path: The path of the Android APK file to install.
+        :param package: The package name that the Android APK will install.
         :returns: `None` on success; raises an exception on failure.
         """
         try:
             self.run("install", "-r", apk_path)
         except subprocess.CalledProcessError as e:
-            raise BriefcaseCommandError(
-                f"Unable to install APK {apk_path} on {self.device}"
-            ) from e
+            output = e.output or ""
+            unable_to_install = f"Unable to install APK {apk_path} on {self.device}."
+
+            remedy = "\n".join(
+                Console.dedent_and_wrap(
+                    f"""
+                    To resolve this, run the following command to uninstall the
+                    existing app, then try again:
+
+                        "{self.tools.android_sdk.adb_path}" -s {self.device} """
+                    f"""uninstall {package}
+
+                    Warning: this will delete the app's existing data on the device.
+                    """
+                )
+            )
+
+            if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in output:
+                cause = "\n".join(
+                    Console.dedent_and_wrap(
+                        """
+                        The app currently installed on the device was signed with
+                        a different key than this APK (maybe because it was
+                        installed from a different computer).
+                        """
+                    )
+                )
+                raise BriefcaseCommandError(
+                    f"{unable_to_install}\n\n{cause}\n\n{remedy}"
+                ) from e
+            elif "INSTALL_FAILED_VERSION_DOWNGRADE" in output:
+                cause = "\n".join(
+                    Console.dedent_and_wrap(
+                        """
+                        A newer version of this app is already installed, and
+                        Android won't install an older version over it.
+                        """
+                    )
+                )
+                raise BriefcaseCommandError(
+                    f"{unable_to_install}\n\n{cause}\n\n{remedy}"
+                ) from e
+            else:
+                raise BriefcaseCommandError(unable_to_install) from e
 
     def force_stop_app(self, package: str):
         """Force-stop an app, specified as a package name.
@@ -1975,7 +2265,7 @@ Activity class not found while starting app.
         """Obtain the PID of a running app by package name.
 
         :param package: The package ID for the application (e.g.,
-            ``org.beeware.tutorial``)
+            `org.beeware.tutorial`)
         :returns: The PID of the given app as a string, or None if it isn't
         running.
         """

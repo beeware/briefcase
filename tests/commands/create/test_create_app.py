@@ -2,6 +2,7 @@ import pytest
 
 from briefcase.config import DraftAppConfig
 from briefcase.exceptions import UnsupportedPlatform
+from briefcase.integrations.virtual_environment import VenvVirtualEnvironment
 
 
 def test_create_app(tracking_create_command, tmp_path):
@@ -14,11 +15,12 @@ def test_create_app(tracking_create_command, tmp_path):
     # The right sequence of things will be done
     assert tracking_create_command.actions == [
         ("generate", "first"),
-        ("support", "first"),
         ("verify-app-template", "first"),
         ("verify-app-tools", "first"),
+        ("support", "first"),
+        ("create-app-env", "first", "Tester", "gothic", "default", True),
         ("code", "first", False),
-        ("requirements", "first", False, False),
+        ("requirements", "Tester-gothic", "first", False, False),
         ("resources", "first"),
         ("cleanup", "first"),
     ]
@@ -58,11 +60,60 @@ def test_create_existing_app_overwrite(tracking_create_command, tmp_path):
     # The right sequence of things will be done
     assert tracking_create_command.actions == [
         ("generate", "first"),
-        ("support", "first"),
         ("verify-app-template", "first"),
         ("verify-app-tools", "first"),
+        ("support", "first"),
+        ("create-app-env", "first", "Tester", "gothic", "default", True),
         ("code", "first", False),
-        ("requirements", "first", False, False),
+        ("requirements", "Tester-gothic", "first", False, False),
+        ("resources", "first"),
+        ("cleanup", "first"),
+    ]
+
+    # Original content has been deleted
+    assert not (bundle_path / "original").exists()
+
+    # New app content has been created
+    assert (bundle_path / "new").exists()
+
+
+def test_create_existing_app_recreate(tracking_create_command, tmp_path):
+    """An existing app can be recreated if requested."""
+    # Answer yes when asked
+    tracking_create_command.console.values = ["y"]
+
+    # Generate an app in the location.
+    base_path = tmp_path / "base_path"
+    bundle_path = base_path / "build/first/tester/dummy"
+    bundle_path.mkdir(parents=True)
+    with (bundle_path / "original").open("w", encoding="utf-8") as f:
+        f.write("original template!")
+
+    tracking_create_command.create_app(
+        tracking_create_command.apps["first"],
+        recreate=True,
+    )
+
+    # Input was required by the user
+    assert tracking_create_command.console.prompts == [
+        (
+            "The configuration of first has changed in a way that "
+            "requires re-generating the app template.\n"
+            "\n"
+            f"All content in {bundle_path.relative_to(base_path)} "
+            "will be deleted; continue [y/N]? "
+        ),
+    ]
+
+    # The right sequence of things will be done
+    assert tracking_create_command.actions == [
+        ("generate", "first"),
+        ("verify-app-template", "first"),
+        ("verify-app-tools", "first"),
+        ("support", "first"),
+        ("create-app-env", "first", "Tester", "gothic", "default", True),
+        ("code", "first", False),
+        ("requirements", "Tester-gothic", "first", False, False),
         ("resources", "first"),
         ("cleanup", "first"),
     ]
@@ -198,12 +249,13 @@ def test_create_app_with_stub(tracking_create_command, tmp_path):
     # The right sequence of things will be done
     assert tracking_create_command.actions == [
         ("generate", "first"),
-        ("support", "first"),
-        ("stub", "first"),
         ("verify-app-template", "first"),
         ("verify-app-tools", "first"),
+        ("support", "first"),
+        ("create-app-env", "first", "Tester", "gothic", "default", True),
+        ("stub", "first"),
         ("code", "first", False),
-        ("requirements", "first", False, False),
+        ("requirements", "Tester-gothic", "first", False, False),
         ("resources", "first"),
         ("cleanup", "first"),
     ]
@@ -211,6 +263,40 @@ def test_create_app_with_stub(tracking_create_command, tmp_path):
     # New app content and stub binary has been created
     assert (tmp_path / "base_path/build/first/tester/dummy/new").exists()
     assert (
+        tmp_path
+        / "base_path/build/first/tester/dummy"
+        / tracking_create_command.exe_name("first")
+    ).exists()
+
+
+def test_create_app_managed_python_env(tracking_create_command, tmp_path, monkeypatch):
+    """An app with a managed Python environment can be created."""
+    monkeypatch.setattr(VenvVirtualEnvironment, "provides_python", True)
+
+    first_app = tracking_create_command.apps["first"]
+
+    tracking_create_command.create_app(first_app)
+
+    # Input wasn't required by the user
+    assert tracking_create_command.console.prompts == []
+
+    # The right sequence of things will be done
+    assert tracking_create_command.actions == [
+        ("generate", "first"),
+        ("verify-app-template", "first"),
+        ("verify-app-tools", "first"),
+        ("create-app-env", "first", "Tester", "gothic", "default", True),
+        ("code", "first", False),
+        ("requirements", "Tester-gothic", "first", False, False),
+        ("resources", "first"),
+        ("install-managed-python-env", "first", "Tester-gothic"),
+        ("cleanup", "first"),
+    ]
+
+    # New app content has been created
+    assert (tmp_path / "base_path/build/first/tester/dummy/new").exists()
+    # A stub binary has *not* been created
+    assert not (
         tmp_path
         / "base_path/build/first/tester/dummy"
         / tracking_create_command.exe_name("first")

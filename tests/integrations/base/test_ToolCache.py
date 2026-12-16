@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 import pytest
 from cookiecutter.main import cookiecutter
 
@@ -21,7 +21,8 @@ def test_toolcache_typing():
     """Tool typing for ToolCache is correct."""
     # Tools that are intentionally not annotated in ToolCache.
     tools_unannotated = {"cookiecutter"}
-    # Tool names to exclude from the dynamic annotation checks; they are manually checked.
+    # Tool names to exclude from the dynamic annotation checks;
+    # they are manually checked.
     tool_names_skip_dynamic_check = {
         "app_context",  # Tested by the Docker module
         "git",  # An external API, not a Briefcase Tool
@@ -82,7 +83,7 @@ def test_third_party_tools_available():
     assert ToolCache.sys is sys
 
     assert ToolCache.cookiecutter is cookiecutter
-    assert ToolCache.httpx is httpx
+    assert ToolCache.httpx2 is httpx2
 
 
 def test_always_true(simple_tools, tmp_path):
@@ -107,6 +108,72 @@ def test_host_arch_and_os(simple_tools):
     """Arch and OS represent host arch and OS."""
     assert simple_tools.host_arch == platform.machine()
     assert simple_tools.host_os == platform.system()
+
+
+def test_get_host_arch_windows_arm64(dummy_console, monkeypatch, tmp_path):
+    """ARM64 is detected on Windows with a pre-3.12 Python x86_64 interpreter."""
+    mock_ctypes = MagicMock()
+    mock_ctypes.c_ushort.return_value.value = 0xAA64  # IMAGE_FILE_MACHINE_ARM64
+
+    mock_platform = MagicMock()
+    mock_platform.machine.return_value = "AMD64"
+    mock_platform.system.return_value = "Windows"
+
+    mock_sys = MagicMock()
+    mock_sys.version_info = (3, 11, 0)
+    mock_sys.getwindowsversion.return_value.build = 16299
+    mock_sys.maxsize = 2**64
+
+    monkeypatch.setattr(ToolCache, "platform", mock_platform)
+    monkeypatch.setattr(ToolCache, "sys", mock_sys)
+    monkeypatch.setitem(sys.modules, "ctypes", mock_ctypes)
+
+    tools = ToolCache(console=dummy_console, base_path=tmp_path)
+
+    assert tools.host_arch == "ARM64"
+
+
+def test_get_host_arch_windows_not_arm64(dummy_console, monkeypatch, tmp_path):
+    """AMD64 is returned when IsWow64Process2 reports the native machine is not
+    ARM64."""
+    mock_ctypes = MagicMock()
+    mock_ctypes.windll.kernel32.IsWow64Process2.return_value = 0
+
+    mock_platform = MagicMock()
+    mock_platform.machine.return_value = "AMD64"
+    mock_platform.system.return_value = "Windows"
+
+    mock_sys = MagicMock()
+    mock_sys.version_info = (3, 11, 0)
+    mock_sys.getwindowsversion.return_value.build = 16299
+    mock_sys.maxsize = 2**64
+
+    monkeypatch.setattr(ToolCache, "platform", mock_platform)
+    monkeypatch.setattr(ToolCache, "sys", mock_sys)
+    monkeypatch.setitem(sys.modules, "ctypes", mock_ctypes)
+
+    tools = ToolCache(console=dummy_console, base_path=tmp_path)
+
+    assert tools.host_arch == "AMD64"
+
+
+def test_get_host_arch_windows_python312(dummy_console, monkeypatch, tmp_path):
+    """On Python 3.12+, IsWow64Process2 is not called; platform.machine() is used
+    directly."""
+    mock_platform = MagicMock()
+    mock_platform.machine.return_value = "AMD64"
+    mock_platform.system.return_value = "Windows"
+
+    mock_sys = MagicMock()
+    mock_sys.version_info = (3, 12, 0)
+    mock_sys.maxsize = 2**64
+
+    monkeypatch.setattr(ToolCache, "platform", mock_platform)
+    monkeypatch.setattr(ToolCache, "sys", mock_sys)
+
+    tools = ToolCache(console=dummy_console, base_path=tmp_path)
+
+    assert tools.host_arch == "AMD64"
 
 
 def test_base_path_is_path(dummy_console, simple_tools):
@@ -188,14 +255,7 @@ def test_is_32bit_python(dummy_console, maxsize, is_32bit, monkeypatch, tmp_path
 )
 def test_system_encoding(simple_tools, mock_encoding, expected_encoding, monkeypatch):
     """The expected system encoding is returned."""
-    if sys.version_info < (3, 11):
-        monkeypatch.setattr(
-            locale, "getdefaultlocale", MagicMock(return_value=("aa_BB", mock_encoding))
-        )
-    else:
-        monkeypatch.setattr(
-            locale, "getencoding", MagicMock(return_value=mock_encoding)
-        )
+    monkeypatch.setattr(locale, "getencoding", MagicMock(return_value=mock_encoding))
     monkeypatch.setattr(
         briefcase.integrations.base, "DEFAULT_SYSTEM_ENCODING", "ISO-4242"
     )

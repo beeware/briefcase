@@ -56,15 +56,17 @@ When generating an Android project, Briefcase produces a Gradle project.
 
 Gradle requires an install of a Java 17 JDK and the Android SDK.
 
-If the methods below fail to find an Android SDK or Java JDK, Briefcase will download and install an isolated copy in its data directory.
-
 ### Java JDK
 
 If you have an existing install of a Java 17 JDK, it will be used by Briefcase if the `JAVA_HOME` environment variable is set. On macOS, if `JAVA_HOME` is not set, Briefcase will use the `/usr/libexec/java_home` tool to find an existing JDK install.
 
+If no JDK is found, Briefcase will download and install an isolated copy in its data directory.
+
 ### Android SDK
 
-If you have an existing install of the Android SDK, it will be used by Briefcase if the `ANDROID_HOME` environment variable is set. If `ANDROID_HOME` is not present in the environment, Briefcase will honor the deprecated `ANDROID_SDK_ROOT` environment variable. Additionally, an existing SDK install must have version 19.0 of Command-line Tools installed; this version can be installed in the SDK Manager in Android Studio.
+If you have an existing install of the Android SDK, it will be used by Briefcase if the `ANDROID_HOME` environment variable is set. If `ANDROID_HOME` is not present in the environment, Briefcase will honor the deprecated `ANDROID_SDK_ROOT` environment variable. Briefcase will automatically install or update any SDK packages your app requires.
+
+If no Android SDK is found, Briefcase will download and install an isolated copy in its data directory.
 
 ## Packaging format
 
@@ -108,15 +110,24 @@ The icon will also be used to populate the splash screen. You can specify a back
 
 Android projects do not support installer images.
 
-## Colors
+## Colors  { #android-colors }
 
 Android allows for some customization of the colors used by your app:
 
 * [`base_theme`][] is used to set the base Android theme.
 * [`accent_color`][] is used as a subtle highlight throughout your app to call attention to key elements. It's used on things like form labels and inputs.
-* [`primary_color`][] is the main branding color of the app and is used to color the app bar in the main window.
+* [`primary_color`][] is the main branding color of the app. Material 3 themes use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
 * [`primary_color_dark`][] is used alongside the primary color to color the status bar at the top of the screen.
+* [`primary_text_color`][] is the color of text and icons drawn on the primary color, such as button labels.
 * [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
+
+[`accent_color`][], [`primary_color`][], [`primary_color_dark`][] and [`primary_text_color`][] can each be a single color, used in both light and dark mode; or an inline table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
+
+```toml
+primary_color = { day = "#5B2A8C", night = "#D4BBFF" }
+```
+
+Material 3 dark themes expect a lighter primary color than light themes do.
 
 ## Additional options
 
@@ -150,27 +161,31 @@ Create an unsigned release artefact, skipping the keystore signing step entirely
 
 ### run { #android-run }
 
-#### `-d <device>` / `--device <device>`
+#### `-d [<device>]` / `--device [<device>]`
 
-The device or emulator to target. Can be specified as:
+The device or emulator to target. Can be specified in one of the following forms:
 
-* `@` followed by an AVD name (e.g., `@beePhone`); or
+* The serial number of a connected physical device. You must first set up the device as described [here](https://developer.android.com/studio/run/device).
 
-* a device ID (a hexadecimal identifier associated with a specific hardware device); or
+* `@` followed by the name of an existing Android virtual device (AVD) (e.g., `@beePhone`)
 
-* a JSON dictionary specifying the properties of a device that will be created. This dictionary must have, at a minimum, an AVD name:
+* A JSON dictionary specifying the properties of an AVD that will be created. This dictionary must have, at a minimum, an AVD name:
 
-  ```console
-  $ briefcase run -d '{"avd":"new-device"}'
-  ```
+    ```console
+    $ briefcase run -d '{"avd":"new-device"}'
+    ```
 
-  You may also specify:
+    You may also specify:
 
-  * `device_type` (e.g., `pixel`) the type of device to emulate.
-  * `skin` (e.g., `pixel_3a`) - the skin to apply to the emulator.
-  * `system_image` (e.g., `system-images;android-31;default;arm64-v8a`) - the Android system image to use in the emulator.
+    * `device_type` (e.g., `pixel`) the type of device to emulate.
+    * `skin` (e.g., `pixel_3a`) - the skin to apply to the emulator.
+    * `system_image` (e.g., `system-images;android-31;default;arm64-v8a`) - the Android system image to use in the emulator.
 
-  If no device type is specified, a default device with a default skin will be used. If no system image is specified, a default system image will be used. If a device type is specified, but no *skin* is specified, a "skinless" device will be created.
+    If no device type is specified, a default device with a default skin will be used. If no system image is specified, a default system image will be used. If a device type is specified, but no *skin* is specified, a "skinless" device will be created.
+
+* `auto` to select a default emulator device. Briefcase will create an emulator based on a recent Android version if one does not exist.
+
+If this option is not provided, `auto` will be used. To see the full list of available devices and emulators (including the option to create a new emulator) and select from that list, provide `-d`/`--device` with no value.
 
 #### `--Xemulator=<value>`
 
@@ -254,17 +269,15 @@ Additional content that will be added verbatim just before the closing `</activi
 
 ### `base_theme`
 
-The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`
+The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`.
 
 <a name="android.build_gradle_dependencies"><!-- needed for compatibility with 0.3.25 docs build -->
 
 ### `build_gradle_dependencies`
 
-The list of libraries that should be linked into the Android application. Each library should be a versioned Maven package specifier. If unspecified, three libraries will be linked into the app:
+The list of libraries that should be linked into the Android application, in addition to `androidx.appcompat:appcompat`, which is always linked. Each library should be a versioned Maven package specifier.
 
-* `androidx.appcompat:appcompat:1.0.2`
-* `androidx.constraintlayout:constraintlayout:1.1.3`
-* `androidx.swiperefreshlayout:swiperefreshlayout:1.1.0`
+Some Toga widgets need additional libraries. New Toga projects list these libraries as comments in this setting, so you can enable the ones your app uses.
 
 ### `build_gradle_extra_content`
 
@@ -287,6 +300,17 @@ will result in an `AndroidManifest.xml` declaration of:
 ```
 
 The use of some cross-platform permissions will imply the addition of features; see [the discussion on Android permissions][android-permissions] for more details.
+
+### `google_services_json`
+
+The path, relative to your project, of the `google-services.json` file for your app's Firebase project. If this is defined, the file is copied into the Android project, and the app is built with Firebase Cloud Messaging, so it can receive push messages. The Android package name registered in Firebase must match your app's (for example, `com.example.helloworld`). If the file changes, run `briefcase update android --update-resources` to copy it into the project again.
+
+/// warning | Do not commit this file to version control!
+
+The `google-services.json` file contains sensitive information, such as API keys. It should *not* be committed to version control. Any user needing to build the app should download the file from the Firebase console into the location specified in `pyproject.toml`. If you need to build your project in a CI system, the file content should be treated as a secret and injected as part of the build process.
+
+///
+
 
 ### `min_os_version`
 
@@ -352,6 +376,7 @@ Briefcase cross platform permissions map to `<uses-permission>` declarations in 
 * [`permission.fine_location`][permissionfine_location]: `android.permission.ACCESS_FINE_LOCATION`
 * [`permission.background_location`][permissionbackground_location]: `android.permission.ACCESS_BACKGROUND_LOCATION`
 * [`permission.photo_library`][permissionphoto_library]: `android.permission.READ_MEDIA_VISUAL_USER_SELECTED`
+* [`permission.notifications`][permissionnotifications]: `android.permission.POST_NOTIFICATIONS`
 
 Every application will be automatically granted the `android.permission.INTERNET` and `android.permission.NETWORK_STATE` permissions.
 

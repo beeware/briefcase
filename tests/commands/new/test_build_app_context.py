@@ -11,7 +11,7 @@ def test_question_sequence(new_command):
         "My Application",  # formal name
         "",  # app name - accept the default
         "org.beeware",  # bundle ID
-        "My Project",  # project name
+        "my-project",  # project name
         "Cool stuff",  # description
         "Grace Hopper",  # author
         "grace@navy.mil",  # author email
@@ -25,8 +25,7 @@ def test_question_sequence(new_command):
 
     assert context == {
         "app_name": "myapplication",
-        "author": "Grace Hopper",
-        "author_email": "grace@navy.mil",
+        "pep621": {"authors": [{"name": "Grace Hopper", "email": "grace@navy.mil"}]},
         "bundle": "org.beeware",
         "class_name": "MyApplication",
         "description": "Cool stuff",
@@ -35,7 +34,7 @@ def test_question_sequence(new_command):
         "module_name": "myapplication",
         "source_dir": "src/myapplication",
         "test_source_dir": "tests",
-        "project_name": "My Project",
+        "project_name": "my-project",
         "url": "https://navy.mil/myapplication",
     }
 
@@ -51,7 +50,7 @@ def test_question_sequence_with_overrides(new_command):
             "formal_name": "My Override App",
             "app_name": "myoverrideapp",
             "bundle": "net.example",
-            "project_name": "My Override Project",
+            "project_name": "my-override-project",
             "description": "My override description",
             "author": "override, author",
             "author_email": "author@override.tld",
@@ -62,8 +61,9 @@ def test_question_sequence_with_overrides(new_command):
 
     assert context == {
         "app_name": "myoverrideapp",
-        "author": "override, author",
-        "author_email": "author@override.tld",
+        "pep621": {
+            "authors": [{"name": "override, author", "email": "author@override.tld"}]
+        },
         "bundle": "net.example",
         "class_name": "MyOverrideApp",
         "description": "My override description",
@@ -72,7 +72,7 @@ def test_question_sequence_with_overrides(new_command):
         "module_name": "myoverrideapp",
         "source_dir": "src/myoverrideapp",
         "test_source_dir": "tests",
-        "project_name": "My Override Project",
+        "project_name": "my-override-project",
         "url": "https://override.example.com",
     }
 
@@ -90,7 +90,7 @@ def test_question_sequence_with_bad_license_override(new_command):
             "formal_name": "My Override App",
             "app_name": "myoverrideapp",
             "bundle": "net.example",
-            "project_name": "My Override Project",
+            "project_name": "my-override-project",
             "description": "My override description",
             "author": "override, author",
             "author_email": "author@override.tld",
@@ -101,8 +101,9 @@ def test_question_sequence_with_bad_license_override(new_command):
 
     assert context == {
         "app_name": "myoverrideapp",
-        "author": "override, author",
-        "author_email": "author@override.tld",
+        "pep621": {
+            "authors": [{"name": "override, author", "email": "author@override.tld"}]
+        },
         "bundle": "net.example",
         "class_name": "MyOverrideApp",
         "description": "My override description",
@@ -111,7 +112,7 @@ def test_question_sequence_with_bad_license_override(new_command):
         "module_name": "myoverrideapp",
         "source_dir": "src/myoverrideapp",
         "test_source_dir": "tests",
-        "project_name": "My Override Project",
+        "project_name": "my-override-project",
         "url": "https://override.example.com",
     }
 
@@ -125,8 +126,9 @@ def test_question_sequence_with_no_user_input(new_command):
 
     assert context == {
         "app_name": "helloworld",
-        "author": "Jane Developer",
-        "author_email": "jane@example.com",
+        "pep621": {
+            "authors": [{"name": "Jane Developer", "email": "jane@example.com"}]
+        },
         "bundle": "com.example",
         "class_name": "HelloWorld",
         "description": "My first application",
@@ -135,7 +137,7 @@ def test_question_sequence_with_no_user_input(new_command):
         "module_name": "helloworld",
         "source_dir": "src/helloworld",
         "test_source_dir": "tests",
-        "project_name": "Hello World",
+        "project_name": "helloworld",
         "url": "https://example.com/helloworld",
     }
 
@@ -151,8 +153,9 @@ def test_author_and_email_use_git_config_as_fallback(new_command):
 
     context = new_command.build_app_context(project_overrides={})
 
-    assert context["author"] == "Some Author"
-    assert context["author_email"] == "my@email.com"
+    assert context["pep621"] == {
+        "authors": [{"name": "Some Author", "email": "my@email.com"}]
+    }
     assert new_command.get_git_config_value.call_args_list == [
         mock.call("user", "name"),
         mock.call("user", "email"),

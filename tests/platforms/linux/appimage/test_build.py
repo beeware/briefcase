@@ -1,12 +1,13 @@
 import os
+import platform
 import shutil
 import subprocess
 import sys
 from unittest import mock
 
 import pytest
-import tomli_w
 
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.console import LogLevel
 from briefcase.exceptions import (
     BriefcaseCommandError,
@@ -17,13 +18,32 @@ from briefcase.integrations.docker import Docker, DockerAppContext
 from briefcase.integrations.linuxdeploy import LinuxDeploy, LinuxDeployBase
 from briefcase.platforms.linux.appimage import LinuxAppImageBuildCommand
 
-from ....utils import create_file
+from ....utils import create_file, create_toml_file
 
 
 @pytest.fixture
 def first_app(first_app_config, tmp_path):
     """A fixture for the first app, rolled out on disk."""
     # Make it look like the template has been generated
+
+    # Create the briefcase.toml file
+    create_toml_file(
+        tmp_path / "base_path/build/first-app/linux/appimage/briefcase.toml",
+        {
+            "briefcase": {
+                "target_version": "0.3.20",
+                "python_version": platform.python_version(),
+                "template_hash": TOML_SAFE_NONE,
+            },
+            "paths": {
+                "app_path": "First App.AppDir/usr/app",
+                "app_packages_path": "First App.AppDir/usr/app_packages",
+                "support_path": "First App.AppDir/usr",
+            },
+            "context": {"version": "0.0.1"},
+        },
+    )
+
     app_dir = tmp_path / "base_path/build/first-app/linux/appimage/First App.AppDir"
     (app_dir / "usr/app/support").mkdir(parents=True, exist_ok=True)
     (app_dir / "usr/app_packages/firstlib").mkdir(parents=True, exist_ok=True)
@@ -51,16 +71,12 @@ def build_command(dummy_console, tmp_path, first_app_config):
     command.use_docker = False
     command.extra_docker_build_args = []
 
-    # Reset `os` mock without `spec` so tests can run on Windows where os.getuid doesn't exist.
+    # Reset `os` mock without `spec` so tests can
+    # run on Windows where os.getuid doesn't exist.
     command.tools.os = mock.MagicMock()
     # Mock user and group IDs for docker image
     command.tools.os.environ = mock.MagicMock()
-    command.tools.os.environ.__getitem__.return_value = (
-        "/usr/local/bin:/usr/bin:/path/to/somewhere"
-    )
-    command.tools.os.environ.copy.return_value = {
-        "PATH": "/usr/local/bin:/usr/bin:/path/to/somewhere"
-    }
+    command.tools.os.environ = {"PATH": "/usr/local/bin:/usr/bin:/path/to/somewhere"}
 
     # mock user and group IDs for docker build
     command.tools.os.getuid.return_value = 1000
@@ -127,6 +143,10 @@ def test_verify_tools_download_failure(build_command):
         url="https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage",
         download_path=build_command.tools.base_path,
         role="linuxdeploy",
+        expected_hash=(
+            "unverified:linuxdeploy uses a rolling 'continuous' release with no "
+            "stable hash"
+        ),
     )
 
     # But it failed, so the file won't be made executable...
@@ -237,7 +257,10 @@ def test_build_appimage_with_plugin(build_command, first_app, tmp_path, sub_stre
             "something",
         ],
         env={
-            "PATH": f"{gtk_plugin_path.parent}:{app_dir.parent}:/usr/local/bin:/usr/bin:/path/to/somewhere",
+            "PATH": (
+                f"{gtk_plugin_path.parent}:{app_dir.parent}:"
+                "/usr/local/bin:/usr/bin:/path/to/somewhere"
+            ),
             "DEPLOY_GTK_VERSION": "3",
             "LINUXDEPLOY_OUTPUT_VERSION": "0.0.1",
             "DISABLE_COPYRIGHT_FILES_DEPLOYMENT": "1",
@@ -547,18 +570,6 @@ def test_build_appimage_with_support_package_update(
 
     # Mock the generated app template
     (build_command.bundle_path(first_app) / "src").mkdir(parents=True)
-
-    # Populate a briefcase.toml that mirrors a real Windows app
-    with (build_command.bundle_path(first_app) / "briefcase.toml").open("wb") as f:
-        index = {
-            "briefcase": {"target_version": "0.3.20"},
-            "paths": {
-                "app_path": "First App.AppDir/usr/app",
-                "app_package_path": "First App.AppDir/usr/app_packages",
-                "support_path": "First App.AppDir/usr",
-            },
-        }
-        tomli_w.dump(index, f)
 
     # Build the app with a support package update
     build_command(first_app, update_support=True)

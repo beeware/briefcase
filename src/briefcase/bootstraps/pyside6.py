@@ -19,7 +19,6 @@ class {{ cookiecutter.class_name }}(QtWidgets.QMainWindow):
 
     def init_ui(self):
         self.setWindowTitle("{{ cookiecutter.app_name }}")
-        self.show()
 
 
 def main():
@@ -40,15 +39,18 @@ def main():
     QtWidgets.QApplication.setApplicationName(metadata["Formal-Name"])
 
     app = QtWidgets.QApplication(sys.argv)
+
     main_window = {{ cookiecutter.class_name }}()
+    main_window.show()
+
     sys.exit(app.exec())
 """
 
     def pyproject_table_briefcase_app_extra_content(self):
         return """
 requires = [
-    "PySide6-Essentials~=6.8",
-    # "PySide6-Addons~=6.8",
+    "PySide6-Essentials~=6.12",
+    # "PySide6-Addons~=6.12",
 ]
 test_requires = [
 {% if cookiecutter.test_framework == "pytest" %}
@@ -59,11 +61,10 @@ test_requires = [
 
     def pyproject_table_macOS(self):
         return """\
-universal_build = true
-# Pyside 6.10 (required for Python 3.14 support) enforces a macOS 13 minimum.
-min_os_version = "13.0"
+# Pyside 6.12 (required for Python 3.15 support) enforces a macOS 14 minimum.
+min_os_version = "14.0"
 requires = [
-    "std-nslog~=1.0.3",
+    "std-nslog~=2.0.0; python_version < '3.14'",
 ]
 """
 
@@ -138,8 +139,24 @@ linuxdeploy_plugins = [
     def pyproject_table_linux_flatpak(self):
         return """\
 flatpak_runtime = "org.kde.Platform"
-flatpak_runtime_version = "6.9"
+flatpak_runtime_version = "6.11"
 flatpak_sdk = "org.kde.Sdk"
+
+# PySide6.QtWebEngineWidgets requires Kerberos libraries that are not included
+# in the KDE Flatpak runtime. Uncomment this module to build them into the app.
+# modules_extra_content = '''
+#   - name: mit-krb5
+#     buildsystem: simple
+#     sources:
+#       - type: archive
+#         url: https://kerberos.org/dist/krb5/1.21/krb5-1.21.3.tar.gz
+#         sha256: b7a4cd5ead67fb08b980b21abd150ff7217e85ea320c9ed0c6dadd304840ad35
+#     build-commands:
+#       - cd src && autoreconf -i
+#       - cd src && ./configure --prefix=/app --disable-static --enable-shared
+#       - cd src && make -j$(nproc)
+#       - cd src && make install
+# '''
 """
 
     def pyproject_table_windows(self):

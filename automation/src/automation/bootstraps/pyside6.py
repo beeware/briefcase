@@ -1,4 +1,8 @@
-from automation.bootstraps import BRIEFCASE_EXIT_SUCCESS_SIGNAL, EXIT_SUCCESS_NOTIFY
+from automation.bootstraps import (
+    BRIEFCASE_EXIT_SUCCESS_SIGNAL,
+    EXIT_SUCCESS_NOTIFY,
+    START_SUCCESS_NOTIFY,
+)
 from briefcase.bootstraps import PySide6GuiBootstrap
 
 
@@ -30,6 +34,8 @@ class {{{{ cookiecutter.class_name }}}}(QtWidgets.QMainWindow):
 
 
 def main():
+    print("{START_SUCCESS_NOTIFY}")
+
     # Linux desktop environments use an app's .desktop file to integrate the app
     # in to their application menus. The .desktop file of this app will include
     # the StartupWMClass key, set to app's formal name. This helps associate the
@@ -57,10 +63,10 @@ def main():
         # for details.
         return """\
 universal_build = true
-# Pyside 6.10 (required for Python 3.14 support) enforces a macOS 13 minimum.
-min_os_version = "13.0"
+# Pyside 6.12 (required for Python 3.15 support) enforces a macOS 14 minimum.
+min_os_version = "14.0"
 requires = [
-    "PySide6-Addons~=6.8",
-    "std-nslog~=1.0.3",
+    "PySide6-Addons~=6.12",
+    "std-nslog~=2.0.0; python_version < '3.14'",
 ]
 """

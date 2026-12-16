@@ -131,6 +131,109 @@ def test_no_args_two_apps_non_interactive(run_command, first_app, second_app):
     assert run_command.actions == []
 
 
+def test_no_args_two_apps_default_app(run_command, first_app, second_app):
+    """If a default app is configured, run starts it without prompting."""
+    # Add two apps
+    run_command.apps = {
+        "first": first_app,
+        "second": second_app,
+    }
+    run_command.global_config.default_app = "second"
+
+    # Configure no command line options
+    options, _ = run_command.parse_options([])
+
+    # Run the run command
+    run_command(**options)
+
+    # The right sequence of things will be done, for the default app.
+    assert run_command.actions == [
+        # Host OS is verified
+        ("verify-host",),
+        # Tools are verified
+        ("verify-tools",),
+        # App config has been finalized
+        ("finalize-app-config", "second"),
+        # App template is verified
+        ("verify-app-template", "second"),
+        # App tools are verified
+        ("verify-app-tools", "second"),
+        # Run the second app
+        (
+            "run",
+            "second",
+            False,
+            False,
+            (None, None),
+            {"passthrough": []},
+        ),
+    ]
+
+
+def test_no_args_two_apps_default_app_non_interactive(
+    run_command,
+    first_app,
+    second_app,
+):
+    """A configured default app also applies when input is disabled."""
+    # Add two apps
+    run_command.apps = {
+        "first": first_app,
+        "second": second_app,
+    }
+    run_command.global_config.default_app = "second"
+
+    # Simulate --no-input on the command line
+    options, _ = run_command.parse_options(["--no-input"])
+
+    # Run the run command; no prompt is needed.
+    run_command(**options)
+
+    assert ("finalize-app-config", "second") in run_command.actions
+    assert run_command.actions[-1][1] == "second"
+
+
+def test_app_flag_no_value_shows_menu(
+    run_command,
+    first_app,
+    second_app,
+    monkeypatch,
+):
+    """`-a` with no value shows the menu, even with a default app configured."""
+    # Add two apps
+    run_command.apps = {
+        "first": first_app,
+        "second": second_app,
+    }
+    run_command.global_config.default_app = "second"
+
+    # Interactive mode
+    run_command.console.input_enabled = True
+
+    # Capture the menu's default, and fake the user selecting "second"
+    seen_kwargs = {}
+
+    def fake_selection_question(**kwargs):
+        seen_kwargs.update(kwargs)
+        return "second"
+
+    monkeypatch.setattr(
+        run_command.console,
+        "selection_question",
+        fake_selection_question,
+    )
+
+    # `-a` with no value parses to an empty app name.
+    options, _ = run_command.parse_options(["-a"])
+    assert options["appname"] == ""
+
+    # This should follow the menu path and run without error.
+    run_command(**options)
+
+    # The menu defaults to the configured default app.
+    assert run_command.actions[-1][1] == "second"
+
+
 def test_with_arg_one_app(run_command, first_app):
     """If there is one app, and a -a argument, run starts that app."""
     # Add a single app
@@ -255,6 +358,7 @@ def test_create_app_before_start(run_command, first_app_config):
             False,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -310,6 +414,7 @@ def test_build_app_before_start(run_command, first_app_unbuilt):
             False,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -365,6 +470,7 @@ def test_update_app(run_command, first_app):
             False,
             False,
             {
+                "recreate": False,
                 "update": True,
                 "update_requirements": False,
                 "update_resources": False,
@@ -420,6 +526,7 @@ def test_update_app_requirements(run_command, first_app):
             False,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": True,
                 "update_resources": False,
@@ -475,6 +582,7 @@ def test_update_app_resources(run_command, first_app):
             False,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": True,
@@ -530,6 +638,7 @@ def test_update_app_support(run_command, first_app):
             False,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -585,6 +694,7 @@ def test_update_app_stub(run_command, first_app):
             False,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -641,6 +751,7 @@ def test_update_unbuilt_app(run_command, first_app_unbuilt):
             False,
             False,
             {
+                "recreate": False,
                 "update": True,
                 "update_requirements": False,
                 "update_resources": False,
@@ -697,6 +808,7 @@ def test_update_non_existent(run_command, first_app_config):
             False,
             False,
             {
+                "recreate": False,
                 "update": True,
                 "update_requirements": False,
                 "update_resources": False,
@@ -752,6 +864,7 @@ def test_test_mode_existing_app(run_command, first_app):
             True,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -807,6 +920,7 @@ def test_test_mode_existing_app_with_passthrough(run_command, first_app):
             True,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -900,6 +1014,7 @@ def test_test_mode_existing_app_update_requirements(run_command, first_app):
             True,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": True,
                 "update_resources": False,
@@ -955,6 +1070,7 @@ def test_test_mode_existing_app_update_resources(run_command, first_app):
             True,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": True,
@@ -1010,6 +1126,7 @@ def test_test_mode_update_existing_app(run_command, first_app):
             True,
             False,
             {
+                "recreate": False,
                 "update": True,
                 "update_requirements": False,
                 "update_resources": False,
@@ -1065,6 +1182,7 @@ def test_test_mode_non_existent(run_command, first_app_config):
             True,
             False,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -1122,6 +1240,7 @@ def test_debug(run_command, first_app_config):
             False,
             True,
             {
+                "recreate": False,
                 "update": False,
                 "update_requirements": False,
                 "update_resources": False,
@@ -1169,3 +1288,61 @@ def test_run_external_app(run_command, first_app):
         match=r"'first' is declared as an external app",
     ):
         run_command(**options)
+
+
+def test_recreate(run_command, first_app):
+    """If a recreate is required, it is triggered."""
+    # Add a single app
+    run_command.apps = {
+        "first": first_app,
+    }
+    # Mark the first app as needing an update by modifying it's template context
+    run_command._briefcase_toml[first_app]["context"]["version"] = "1.2.3"
+
+    # Configure no command line options
+    options, _ = run_command.parse_options([])
+
+    # Run the run command
+    run_command(**options)
+
+    # The right sequence of things will be done
+    assert run_command.actions == [
+        # Host OS is verified
+        ("verify-host",),
+        # Tools are verified
+        ("verify-tools",),
+        # App config has been finalized
+        ("finalize-app-config", "first"),
+        # App context has changed; force a rebuild
+        (
+            "build",
+            "first",
+            False,
+            False,
+            {
+                "recreate": True,
+                "update": False,
+                "update_requirements": False,
+                "update_resources": False,
+                "update_support": False,
+                "update_stub": False,
+                "no_update": False,
+            },
+        ),
+        # App template is verified
+        ("verify-app-template", "first"),
+        # App tools are verified
+        ("verify-app-tools", "first"),
+        # Run the first app
+        (
+            "run",
+            "first",
+            False,
+            False,
+            (None, None),
+            {
+                "passthrough": [],
+                "build_state": "first",
+            },
+        ),
+    ]

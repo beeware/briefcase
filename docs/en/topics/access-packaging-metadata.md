@@ -1,11 +1,12 @@
 # Accessing Briefcase packaging metadata at runtime  { #access-packaging-metadata }
 
-When Briefcase installs your app, it adds a [PEP566](https://peps.python.org/pep-0566/) metadata file containing information about your app, and Briefcase itself. You can retrieve this information at runtime using the Python builtin library [`importlib.metadata`][]. `importlib.metadata` was added in Python 3.8; however, it has been backported and published on PyPI as [`importlib.metadata`][] for older versions of Python.
+When Briefcase installs your app, it adds a [PEP566](https://peps.python.org/pep-0566/) metadata file containing information about your app, and Briefcase itself. You can retrieve this information at runtime using the Python built-in library [`importlib.metadata`][]. `importlib.metadata` was added in Python 3.8; however, it has been backported and published on PyPI as [`importlib.metadata`][] for older versions of Python.
 
 To access application metadata at runtime, you can use the following code:
 
 ```python
 import sys
+
 try:
     from importlib import metadata as importlib_metadata
 except ImportError:
@@ -13,7 +14,7 @@ except ImportError:
     import importlib_metadata
 
 # Find the name of the module that was used to start the app
-app_module = sys.modules['__main__'].__package__
+app_module = sys.modules["__main__"].__package__
 # Retrieve the app's metadata
 metadata = importlib_metadata.metadata(app_module)
 ```
@@ -34,10 +35,10 @@ It will also have the following keys, derived from your application's `pyproject
 The metadata may also contain the following keys, if they have been defined in your app's `pyproject.toml` configuration:
 
 - **Home-page** - [`url`][]
-- **Author** - [`author`][]
-- **Author-email** - [`author_email`][]
+- **Author** - the `name` values from [`authors`][]
+- **Author-email** - the `email` values from [`authors`][]
 
-For example, the metadata for the app constructed by the [BeeWare Tutorial](https://tutorial.beeware.org/en/latest/tutorial/tutorial-1) would contain:
+For example, the metadata for the app constructed by the [BeeWare Tutorial](https://tutorial.beeware.org/tutorial/tutorial-1/) would contain:
 
 ```python
 Metadata-Version: 2.1

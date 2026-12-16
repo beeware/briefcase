@@ -17,11 +17,17 @@ from briefcase.exceptions import (
 
 @pytest.fixture
 def new_command(dummy_console, tmp_path):
-    return NewCommand(
+    command = NewCommand(
         console=dummy_console,
         base_path=tmp_path / "base",
         data_path=tmp_path / "data",
     )
+
+    template_path = tmp_path / ".cookiecutters/briefcase-template"
+    command.update_cookiecutter_cache = mock.MagicMock(return_value=template_path)
+    command.tools.cookiecutter = mock.MagicMock(spec_set=cookiecutter)
+
+    return command
 
 
 @pytest.mark.parametrize(
@@ -50,37 +56,42 @@ def test_new_app(
         "class_name": "MyApplication",
         "app_name": "myapplication",
     }
+
+    # Create a mock GUI bootstrap that allows us to track that post_generate was invoked
+    # on the *instance* of the bootstrap.
+    bootstrap_post_generate = mock.MagicMock()
+
+    class CustomGuiBootstrap(BaseGuiBootstrap):
+        def post_generate(self, base_path):
+            bootstrap_post_generate(base_path=base_path)
+            return super().post_generate(base_path)
+
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    bootstrap.post_generate = mock.MagicMock()
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=CustomGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="~/.cookiecutters/briefcase-template"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock(spec_set=cookiecutter)
 
     # Create the new app, using the default template and no project overrides
     new_command.new_app(project_overrides={})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
-    # Template is updated
+    # Template is updated, and its hash is verified
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://github.com/beeware/briefcase-template",
         branch=expected_branch,
+        template_hash=new_command.template_hash,
     )
     # Cookiecutter is invoked
     new_command.tools.cookiecutter.assert_called_once_with(
-        "~/.cookiecutters/briefcase-template",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout=expected_branch,
@@ -88,9 +99,8 @@ def test_new_app(
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # default template and branch
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://github.com/beeware/briefcase-template",
             "template_branch": expected_branch,
             "briefcase_version": briefcase_version,
@@ -100,8 +110,8 @@ def test_new_app(
         default_config={"replay_dir": str(tmp_path / "data/templates/.replay")},
     )
 
-    # Bootstrap post-generate step is invoked with correct path
-    bootstrap.post_generate.assert_called_once_with(
+    # post_generate was invoked on the bootstrap *instance*.
+    bootstrap_post_generate.assert_called_once_with(
         base_path=tmp_path / "base" / "myapplication"
     )
 
@@ -115,18 +125,13 @@ def test_new_app_missing_template(monkeypatch, new_command, tmp_path):
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="~/.cookiecutters/briefcase-template"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock()
 
     # Mock a failed call to cookiecutter when requesting the branch
     new_command.tools.cookiecutter.side_effect = (
@@ -138,19 +143,20 @@ def test_new_app_missing_template(monkeypatch, new_command, tmp_path):
         new_command.new_app(project_overrides={})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
     # The cookiecutter cache is updated once
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://github.com/beeware/briefcase-template",
         branch="v37.42.7",
+        template_hash=new_command.template_hash,
     )
 
     # Cookiecutter is invoked twice
     new_command.tools.cookiecutter.assert_called_once_with(
-        "~/.cookiecutters/briefcase-template",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout="v37.42.7",
@@ -158,9 +164,8 @@ def test_new_app_missing_template(monkeypatch, new_command, tmp_path):
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # default template and branch
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://github.com/beeware/briefcase-template",
             "template_branch": "v37.42.7",
             "briefcase_version": "37.42.7",
@@ -185,18 +190,13 @@ def test_new_app_dev(monkeypatch, new_command, tmp_path, briefcase_version):
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="~/.cookiecutters/briefcase-template"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock()
 
     # There will be two calls to cookiecutter; one on the versioned branch,
     # and one on the `main` branch. The first call will fail because the
@@ -210,19 +210,21 @@ def test_new_app_dev(monkeypatch, new_command, tmp_path, briefcase_version):
     new_command.new_app(project_overrides={})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
-    # Template is updated
+    # Template is updated; no hash is used for the second attempt.
     assert new_command.update_cookiecutter_cache.mock_calls == [
         mock.call(
             template="https://github.com/beeware/briefcase-template",
             branch="v37.42.7",
+            template_hash=new_command.template_hash,
         ),
         mock.call(
             template="https://github.com/beeware/briefcase-template",
             branch="main",
+            template_hash=None,
         ),
     ]
 
@@ -230,7 +232,7 @@ def test_new_app_dev(monkeypatch, new_command, tmp_path, briefcase_version):
     new_command.tools.cookiecutter.assert_has_calls(
         [
             mock.call(
-                "~/.cookiecutters/briefcase-template",
+                str(tmp_path / ".cookiecutters/briefcase-template"),
                 no_input=True,
                 output_dir=os.fsdecode(tmp_path / "base"),
                 checkout="v37.42.7",
@@ -238,8 +240,8 @@ def test_new_app_dev(monkeypatch, new_command, tmp_path, briefcase_version):
                     "formal_name": "My Application",
                     "class_name": "MyApplication",
                     "app_name": "myapplication",
-                    # The expected app context should now also contain the default
-                    # template and branch
+                    # The expected app context should now also contain
+                    # the template and branch
                     "template_source": "https://github.com/beeware/briefcase-template",
                     "template_branch": "v37.42.7",
                     "briefcase_version": briefcase_version,
@@ -249,7 +251,7 @@ def test_new_app_dev(monkeypatch, new_command, tmp_path, briefcase_version):
                 default_config={"replay_dir": str(tmp_path / "data/templates/.replay")},
             ),
             mock.call(
-                "~/.cookiecutters/briefcase-template",
+                str(tmp_path / ".cookiecutters/briefcase-template"),
                 no_input=True,
                 output_dir=os.fsdecode(tmp_path / "base"),
                 checkout="main",
@@ -281,35 +283,31 @@ def test_new_app_with_template(monkeypatch, new_command, tmp_path):
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="https://example.com/other.git"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock(spec_set=cookiecutter)
 
     # Create a new app, with a specific template and no project overrides
     new_command.new_app(template="https://example.com/other.git", project_overrides={})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
-    # Template is updated
+    # Template is updated; no hash verification as no hash was provided
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://example.com/other.git",
         branch="v37.42.7",
+        template_hash=None,
     )
     # Cookiecutter is invoked
     new_command.tools.cookiecutter.assert_called_once_with(
-        "https://example.com/other.git",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout="v37.42.7",
@@ -317,9 +315,60 @@ def test_new_app_with_template(monkeypatch, new_command, tmp_path):
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # template and branch
+            # The expected app context should now also contain
+            # the template and branch
+            "template_source": "https://example.com/other.git",
+            "template_branch": "v37.42.7",
+            "briefcase_version": "37.42.7",
+            "app_source": "main()",
+            "pyproject_requires": "toga",
+        },
+        default_config={"replay_dir": str(tmp_path / "data/templates/.replay")},
+    )
+
+
+def test_new_app_with_template_and_hash(monkeypatch, new_command, tmp_path):
+    """A specific template and hash can both be requested."""
+    monkeypatch.setattr(briefcase, "__version__", "37.42.7")
+
+    app_context = {
+        "formal_name": "My Application",
+        "class_name": "MyApplication",
+        "app_name": "myapplication",
+    }
+    new_command.build_app_context = mock.MagicMock(return_value=app_context)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
+    new_command.build_gui_context = mock.MagicMock(
+        return_value={
+            "app_source": "main()",
+            "pyproject_requires": "toga",
+        }
+    )
+
+    new_command.new_app(
+        template="https://example.com/other.git",
+        template_hash="sha1:1234567890123456789012345678901234567890",
+        project_overrides={},
+    )
+
+    # Template is verified with the hash.
+    new_command.update_cookiecutter_cache.assert_called_once_with(
+        template="https://example.com/other.git",
+        branch="v37.42.7",
+        template_hash="sha1:1234567890123456789012345678901234567890",
+    )
+    # Cookiecutter is invoked
+    new_command.tools.cookiecutter.assert_called_once_with(
+        str(tmp_path / ".cookiecutters/briefcase-template"),
+        no_input=True,
+        output_dir=os.fsdecode(tmp_path / "base"),
+        checkout="v37.42.7",
+        extra_context={
+            "formal_name": "My Application",
+            "class_name": "MyApplication",
+            "app_name": "myapplication",
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://example.com/other.git",
             "template_branch": "v37.42.7",
             "briefcase_version": "37.42.7",
@@ -339,18 +388,13 @@ def test_new_app_with_invalid_template(monkeypatch, new_command, tmp_path):
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="https://example.com/other.git"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock()
 
     # Mock an error due to a missing repository
     new_command.tools.cookiecutter.side_effect = (
@@ -366,17 +410,18 @@ def test_new_app_with_invalid_template(monkeypatch, new_command, tmp_path):
 
     # App context is constructed
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.select_bootstrap.assert_called_once_with({})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
     # Template is updated
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://example.com/other.git",
         branch="v37.42.7",
+        template_hash=None,
     )
     # Cookiecutter is invoked
     new_command.tools.cookiecutter.assert_called_once_with(
-        "https://example.com/other.git",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout="v37.42.7",
@@ -384,9 +429,8 @@ def test_new_app_with_invalid_template(monkeypatch, new_command, tmp_path):
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # template and branch
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://example.com/other.git",
             "template_branch": "v37.42.7",
             "briefcase_version": "37.42.7",
@@ -407,18 +451,14 @@ def test_new_app_with_invalid_template_branch(monkeypatch, new_command, tmp_path
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="https://example.com/other.git"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock()
 
     # Mock the error when the branch doesn't exist
     new_command.tools.cookiecutter.side_effect = (
@@ -433,19 +473,20 @@ def test_new_app_with_invalid_template_branch(monkeypatch, new_command, tmp_path
         )
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
     # Template is updated
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://example.com/other.git",
         branch="v37.42.7",
+        template_hash=None,
     )
 
     # Cookiecutter is invoked
     new_command.tools.cookiecutter.assert_called_once_with(
-        "https://example.com/other.git",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout="v37.42.7",
@@ -453,9 +494,8 @@ def test_new_app_with_invalid_template_branch(monkeypatch, new_command, tmp_path
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # template and branch
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://example.com/other.git",
             "template_branch": "v37.42.7",
             "briefcase_version": "37.42.7",
@@ -475,35 +515,31 @@ def test_new_app_with_branch(monkeypatch, new_command, tmp_path):
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="https://example.com/other.git"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock(spec_set=cookiecutter)
 
     # Create a new app, with a specific template branch.
     new_command.new_app(template_branch="experimental", project_overrides={})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
     # Template is updated
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://github.com/beeware/briefcase-template",
         branch="experimental",
+        template_hash=None,
     )
     # Cookiecutter is invoked
     new_command.tools.cookiecutter.assert_called_once_with(
-        "https://example.com/other.git",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout="experimental",
@@ -511,10 +547,124 @@ def test_new_app_with_branch(monkeypatch, new_command, tmp_path):
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # template and branch
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://github.com/beeware/briefcase-template",
+            "template_branch": "experimental",
+            "briefcase_version": "37.42.7",
+            "app_source": "main()",
+            "pyproject_requires": "toga",
+        },
+        default_config={"replay_dir": str(tmp_path / "data/templates/.replay")},
+    )
+
+
+def test_new_app_with_branch_and_hash(monkeypatch, new_command, tmp_path):
+    """A specific branch and hash can be requested."""
+    monkeypatch.setattr(briefcase, "__version__", "37.42.7")
+    app_context = {
+        "formal_name": "My Application",
+        "class_name": "MyApplication",
+        "app_name": "myapplication",
+    }
+    new_command.build_app_context = mock.MagicMock(return_value=app_context)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
+    new_command.build_gui_context = mock.MagicMock(
+        return_value={
+            "app_source": "main()",
+            "pyproject_requires": "toga",
+        }
+    )
+
+    # Create a new app, with a specific template branch.
+    new_command.new_app(
+        template_branch="experimental",
+        template_hash="sha1:1234567890123456789012345678901234567890",
+        project_overrides={},
+    )
+
+    # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
+    new_command.build_app_context.assert_called_once_with({})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
+
+    # Template is updated
+    new_command.update_cookiecutter_cache.assert_called_once_with(
+        template="https://github.com/beeware/briefcase-template",
+        branch="experimental",
+        template_hash="sha1:1234567890123456789012345678901234567890",
+    )
+    # Cookiecutter is invoked
+    new_command.tools.cookiecutter.assert_called_once_with(
+        str(tmp_path / ".cookiecutters/briefcase-template"),
+        no_input=True,
+        output_dir=os.fsdecode(tmp_path / "base"),
+        checkout="experimental",
+        extra_context={
+            "formal_name": "My Application",
+            "class_name": "MyApplication",
+            "app_name": "myapplication",
+            # The expected app context should now also contain
+            # the template and branch
+            "template_source": "https://github.com/beeware/briefcase-template",
+            "template_branch": "experimental",
+            "briefcase_version": "37.42.7",
+            "app_source": "main()",
+            "pyproject_requires": "toga",
+        },
+        default_config={"replay_dir": str(tmp_path / "data/templates/.replay")},
+    )
+
+
+def test_new_app_with_full_template(monkeypatch, new_command, tmp_path):
+    """A specific template, branch and hash can be requested."""
+    monkeypatch.setattr(briefcase, "__version__", "37.42.7")
+    app_context = {
+        "formal_name": "My Application",
+        "class_name": "MyApplication",
+        "app_name": "myapplication",
+    }
+    new_command.build_app_context = mock.MagicMock(return_value=app_context)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
+    new_command.build_gui_context = mock.MagicMock(
+        return_value={
+            "app_source": "main()",
+            "pyproject_requires": "toga",
+        }
+    )
+
+    # Create a new app, with a specific template branch.
+    new_command.new_app(
+        template="https://example.com/other.git",
+        template_branch="experimental",
+        template_hash="sha1:1234567890123456789012345678901234567890",
+        project_overrides={},
+    )
+
+    # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
+    new_command.build_app_context.assert_called_once_with({})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
+
+    # Template is updated
+    new_command.update_cookiecutter_cache.assert_called_once_with(
+        template="https://example.com/other.git",
+        branch="experimental",
+        template_hash="sha1:1234567890123456789012345678901234567890",
+    )
+    # Cookiecutter is invoked
+    new_command.tools.cookiecutter.assert_called_once_with(
+        str(tmp_path / ".cookiecutters/briefcase-template"),
+        no_input=True,
+        output_dir=os.fsdecode(tmp_path / "base"),
+        checkout="experimental",
+        extra_context={
+            "formal_name": "My Application",
+            "class_name": "MyApplication",
+            "app_name": "myapplication",
+            # The expected app context should now also contain
+            # the template and branch
+            "template_source": "https://example.com/other.git",
             "template_branch": "experimental",
             "briefcase_version": "37.42.7",
             "app_source": "main()",
@@ -538,38 +688,32 @@ def test_new_app_unused_project_overrides(
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="~/.cookiecutters/briefcase-template"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock(spec_set=cookiecutter)
 
     # Create the new app, using the default template.
     new_command.new_app(project_overrides={"unused": "override"})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({"unused": "override"})
     new_command.build_app_context.assert_called_once_with({"unused": "override"})
-    new_command.create_bootstrap.assert_called_once_with(
-        app_context, {"unused": "override"}
-    )
     new_command.build_gui_context.assert_called_once_with(
-        bootstrap, {"unused": "override"}
+        mock.ANY, {"unused": "override"}
     )
     # Template is updated
     new_command.update_cookiecutter_cache.assert_called_once_with(
         template="https://github.com/beeware/briefcase-template",
         branch="v37.42.7",
+        template_hash=new_command.template_hash,
     )
     # Cookiecutter is invoked
     new_command.tools.cookiecutter.assert_called_once_with(
-        "~/.cookiecutters/briefcase-template",
+        str(tmp_path / ".cookiecutters/briefcase-template"),
         no_input=True,
         output_dir=os.fsdecode(tmp_path / "base"),
         checkout="v37.42.7",
@@ -577,9 +721,8 @@ def test_new_app_unused_project_overrides(
             "formal_name": "My Application",
             "class_name": "MyApplication",
             "app_name": "myapplication",
-            # The expected app context
-            # should now also contain the
-            # default template and branch
+            # The expected app context should now also contain
+            # the template and branch
             "template_source": "https://github.com/beeware/briefcase-template",
             "template_branch": "v37.42.7",
             "briefcase_version": "37.42.7",
@@ -609,18 +752,13 @@ def test_abort_if_directory_exists(monkeypatch, new_command, tmp_path):
         "app_name": "myapplication",
     }
     new_command.build_app_context = mock.MagicMock(return_value=app_context)
-    bootstrap = BaseGuiBootstrap(new_command.console, {})
-    new_command.create_bootstrap = mock.MagicMock(return_value=bootstrap)
+    new_command.select_bootstrap = mock.MagicMock(return_value=BaseGuiBootstrap)
     new_command.build_gui_context = mock.MagicMock(
         return_value={
             "app_source": "main()",
             "pyproject_requires": "toga",
         }
     )
-    new_command.update_cookiecutter_cache = mock.MagicMock(
-        return_value="~/.cookiecutters/briefcase-template"
-    )
-    new_command.tools.cookiecutter = mock.MagicMock(spec_set=cookiecutter)
 
     # Create the new app, using the default template.
     # This will raise an error due to the colliding directory
@@ -628,9 +766,9 @@ def test_abort_if_directory_exists(monkeypatch, new_command, tmp_path):
         new_command.new_app(project_overrides={})
 
     # App context is constructed
+    new_command.select_bootstrap.assert_called_once_with({})
     new_command.build_app_context.assert_called_once_with({})
-    new_command.create_bootstrap.assert_called_once_with(app_context, {})
-    new_command.build_gui_context.assert_called_once_with(bootstrap, {})
+    new_command.build_gui_context.assert_called_once_with(mock.ANY, {})
 
     # Template won't be updated or unrolled
     # Cookiecutter was *not* invoked

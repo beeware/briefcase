@@ -37,6 +37,7 @@ def test_minimal_AppConfig():
     assert config.formal_name == "myapp"
     assert config.class_name == "myapp"
     assert config.document_types == {}
+    assert config.env_manager == "venv"
 
     # There is no icon of any kind
     assert config.icon is None
@@ -50,6 +51,11 @@ def test_minimal_AppConfig():
 
     # The object has a meaningful REPL
     assert repr(config) == "<org.beeware.myapp v1.2.3 DraftAppConfig>"
+
+    # No template details have been set
+    assert config.template is None
+    assert config.template_branch is None
+    assert config.template_hash is None
 
 
 def test_minimal_external_AppConfig():
@@ -81,6 +87,7 @@ def test_minimal_external_AppConfig():
     assert config.formal_name == "myapp"
     assert config.class_name == "myapp"
     assert config.document_types == {}
+    assert config.env_manager == "venv"
 
     # There is no icon of any kind
     assert config.icon is None
@@ -108,8 +115,10 @@ def test_extra_attrs():
         license="MIT",
         license_files=["LICENSE"],
         template="/path/to/template",
+        template_hash="sha1:abc123",
         sources=["src/myapp"],
         requires=["first", "second", "third"],
+        env_manager="venv",
         document_type={
             "document": {
                 "icon": "icon",
@@ -130,9 +139,11 @@ def test_extra_attrs():
     assert config.description == "A simple app"
     assert config.long_description == "A longer description\nof the app"
     assert config.template == "/path/to/template"
+    assert config.template_hash == "sha1:abc123"
     assert config.requires == ["first", "second", "third"]
     assert config.license == "MIT"
     assert config.license_files == ["LICENSE"]
+    assert config.env_manager == "venv"
 
     # Properties that are derived by default have been set explicitly
     assert config.formal_name == "My App!"
@@ -216,6 +227,7 @@ def test_valid_app_name(name):
         "myApp-",  # end hyphen
         "_myApp",  # initial underscore
         "myApp_",  # end underscore
+        "2myApp",  # leading digit
     ],
 )
 def test_invalid_app_name(name):
@@ -232,34 +244,41 @@ def test_invalid_app_name(name):
 
 
 @pytest.mark.parametrize(
-    "bundle",
+    ("bundle", "app_name", "bundle_identifier"),
     [
-        "com.example",
-        "com.example.more",
-        "com.example42.more",
-        "com.example-42.more",
+        ("is", "myapp", "is.myapp"),
+        ("home", "myapp", "home.myapp"),
+        ("home", "my-app", "home.my-app"),
+        ("home", "my_app", "home.my-app"),
+        ("com.example", "myapp", "com.example.myapp"),
+        ("com.example", "my-app", "com.example.my-app"),
+        ("com.example", "my_app", "com.example.my-app"),
+        ("com.example.more", "myapp", "com.example.more.myapp"),
+        ("com.example42.more", "myapp", "com.example42.more.myapp"),
+        ("com.example-42.more", "myapp", "com.example-42.more.myapp"),
     ],
 )
-def test_valid_bundle(bundle):
+def test_valid_bundle(bundle, app_name, bundle_identifier):
     try:
-        DraftAppConfig(
-            app_name="myapp",
+        config = DraftAppConfig(
+            app_name=app_name,
             version="1.2.3",
             bundle=bundle,
             description="A simple app",
-            sources=["src/myapp"],
+            sources=[f"src/{app_name.replace('-', '_')}"],
             license="MIT",
             license_files=["LICENSE"],
         )
     except BriefcaseConfigError:
-        pytest.fail(f"{bundle} should be valid")
+        pytest.fail(f"{bundle_identifier} should be valid")
+
+    assert config.bundle_identifier == bundle_identifier
 
 
 @pytest.mark.parametrize(
     "bundle",
     [
         "not a bundle!",  # Free text.
-        "home",  # Only one section.
         "com.hello_world",  # underscore
         "com.hello,world",  # comma
         "com.hello world!",  # exclamation point
@@ -467,7 +486,6 @@ def test_no_source_for_app():
         (True, False, True),
         (False, False, False),
         (None, False, True),
-        #
         (True, True, True),
         (False, True, False),
         (None, True, False),
@@ -492,7 +510,7 @@ def test_non_unique_uninstall_options():
     with pytest.raises(
         BriefcaseConfigError,
         match=(
-            r"Uininstall option names must be unique. "
+            r"Uninstall option names must be unique. "
             r"The name 'first' is already used as an install option."
         ),
     ):
@@ -553,3 +571,19 @@ def test_capitalization():
 
     # The object has a meaningful REPL
     assert repr(config) == "<org.beeware.myapp v1.2.3 DraftAppConfig>"
+
+
+def test_unknown_env_manager():
+    with pytest.raises(
+        BriefcaseConfigError,
+        match=r"Unknown environment manager 'unknown'",
+    ):
+        DraftAppConfig(
+            app_name="bad-env-manager",
+            version="1.2.3",
+            bundle="org.beeware",
+            description="A simple app",
+            license="MIT",
+            license_files=["LICENSE"],
+            env_manager="unknown",
+        )

@@ -18,7 +18,7 @@ from briefcase.commands import (
     RunCommand,
     UpdateCommand,
 )
-from briefcase.config import FinalizedAppConfig
+from briefcase.config import DraftAppConfig, FinalizedAppConfig
 from briefcase.console import ANSI_ESC_SEQ_RE_DEF
 from briefcase.debuggers.base import (
     AppPackagesPathMappings,
@@ -83,6 +83,9 @@ class GradleMixin(_MixinBase):
     output_format = "gradle"
     platform = "android"
     platform_target_version = "0.3.27"
+    hidden_app_properties: Collection[str] = {"permission", "feature"}
+    app_template_hash = "sha1:27f6c4edd7cab3390ebc87fd9c2b352a0aa7a631"
+    min_android_sdk_level = 24
 
     @property
     def packaging_formats(self):
@@ -154,6 +157,17 @@ class GradleMixin(_MixinBase):
             encoding=self.tools.system_encoding,
         )
 
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a `min_os_version`
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_android_sdk_level
+
+        # Ensure that the `min_os_version` is an int so it can be compared numerically
+        app.min_os_version = int(app.min_os_version)
+
+        return super().finalize_app_config(app, **kwargs)
+
     def verify_tools(self):
         """Verify that the Android APK tools in `briefcase` will operate on this system,
         downloading tools as needed."""
@@ -161,76 +175,6 @@ class GradleMixin(_MixinBase):
         AndroidSDK.verify(tools=self.tools)
         if not self.is_clone:
             self.console.add_log_file_extra(self.tools.android_sdk.list_packages)
-
-
-class GradleCreateCommand(GradleMixin, CreateCommand):
-    description = "Create and populate an Android Gradle project."
-    hidden_app_properties: Collection[str] = {"permission", "feature"}
-
-    def support_package_filename(self, support_revision):
-        """The query arguments to use in a support package query request."""
-        return (
-            f"Python-{self.python_version_tag}-Android-support.b{support_revision}.zip"
-        )
-
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Additional template context required by the output format.
-
-        :param app: The config object for the app
-        """
-        # Android requires an integer "version code". If a version code
-        # isn't explicitly provided, generate one from the version number.
-        # The build number will also be appended, if provided.
-        try:
-            version_code = app.version_code
-        except AttributeError:
-            v = ([*app.version.release, 0, 0])[:3]  # version triple
-            build = int(getattr(app, "build", "0"))
-            version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
-
-        # The default runtime libraries included in an app. The default value is the
-        # list that was hard-coded in the Briefcase 0.3.16 Android template, prior to
-        # the introduction of customizable system requirements for Android.
-        try:
-            dependencies = app.build_gradle_dependencies
-        except AttributeError:
-            self.console.warning("""
-*************************************************************************
-** WARNING: App does not define build_gradle_dependencies              **
-*************************************************************************
-
-    The Android configuration for this app does not contain a
-    `build_gradle_dependencies` definition. Briefcase will use a default
-    value of:
-
-        build_gradle_dependencies = [
-            "androidx.appcompat:appcompat:1.0.2",
-            "androidx.constraintlayout:constraintlayout:1.1.3",
-            "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-        ]
-
-    You should add this definition to the Android configuration
-    of your project's pyproject.toml file. See:
-
-        https://briefcase.readthedocs.io/en/stable/reference/platforms/android/gradle.html#build-gradle-dependencies
-
-    for more information.
-
-*************************************************************************
-
-""")
-            dependencies = [
-                "androidx.appcompat:appcompat:1.0.2",
-                "androidx.constraintlayout:constraintlayout:1.1.3",
-                "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-            ]
-
-        return {
-            "version_code": version_code,
-            "safe_formal_name": safe_formal_name(app.formal_name),
-            "build_gradle_dependencies": {"implementation": dependencies},
-            "ndk": {"abi_filters": getattr(app, "android_abis", None)},
-        }
 
     def permissions_context(
         self,
@@ -308,6 +252,9 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
         if x_permissions["photo_library"]:
             permissions["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] = {}
 
+        if x_permissions["notifications"]:
+            permissions["android.permission.POST_NOTIFICATIONS"] = {}
+
         # Override any permission and entitlement definitions
         # with the platform-specific definitions
         permissions.update(app.permission)
@@ -317,6 +264,61 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
             "permissions": permissions,
             "features": features,
         }
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        # Android requires an integer "version code". If a version code
+        # isn't explicitly provided, generate one from the version number.
+        # The build number will also be appended, if provided.
+        try:
+            version_code = app.version_code
+        except AttributeError:
+            v = ([*app.version.release, 0, 0])[:3]  # version triple
+            build = int(getattr(app, "build", "0"))
+            version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
+
+        dependencies = getattr(app, "build_gradle_dependencies", [])
+
+        return {
+            "version_code": version_code,
+            "safe_formal_name": safe_formal_name(app.formal_name),
+            "build_gradle_dependencies": {"implementation": dependencies},
+            "ndk": {"abi_filters": getattr(app, "android_abis", None)},
+        }
+
+
+class GradleCreateCommand(GradleMixin, CreateCommand):
+    description = "Create and populate an Android Gradle project."
+
+    def install_app_resources(self, app: FinalizedAppConfig):
+        super().install_app_resources(app=app)
+
+        # Apps that use Firebase, such as for push messages, need the Firebase
+        # project's google-services.json file in the app module.
+        if google_services_json := getattr(app, "google_services_json", None):
+            source = self.base_path / google_services_json
+            if not source.is_file():
+                raise BriefcaseCommandError(
+                    f"Couldn't find Google services file {google_services_json}. It "
+                    "can be downloaded from the Firebase console page for your app."
+                )
+            self.tools.shutil.copyfile(
+                source, self.bundle_path(app) / "app/google-services.json"
+            )
+
+    def cleanup_app_content(self, app: FinalizedAppConfig):
+        # Chaquopy manages bytecode in its build environment. Removing those files
+        # invalidates Gradle's up-to-date checks and reinstalls app requirements.
+        super().cleanup_app_content(app, remove_pyc=False)
+
+    def support_package_filename(self, support_revision):
+        """The query arguments to use in a support package query request."""
+        return (
+            f"Python-{self.python_version_tag}-Android-support.b{support_revision}.zip"
+        )
 
 
 class GradleUpdateCommand(GradleCreateCommand, UpdateCommand):
@@ -390,6 +392,15 @@ class GradleRunCommand(GradleMixin, RunCommand):
     description = "Run an Android debug APK on a device (physical or virtual)."
     supports_debugger = True
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # The device ID, name and AVD of the device the app will run on. These
+        # are selected by `prepare_target()`.
+        self.target_device: str | None = None
+        self.target_name: str | None = None
+        self.target_avd: str | None = None
+
     def verify_tools(self):
         super().verify_tools()
         self.tools.android_sdk.verify_emulator()
@@ -400,9 +411,15 @@ class GradleRunCommand(GradleMixin, RunCommand):
             "-d",
             "--device",
             dest="device_or_avd",
+            nargs="?",
+            default="auto",
+            const=None,
             help=(
                 "The device to target; either a device ID for a physical device, "
-                " or an AVD name ('@emulatorName') "
+                "or an AVD name ('@emulatorName'), or 'auto' (the default) to "
+                'automatically select a default "beePhone" emulator (creating one '
+                "if necessary). Provide -d with no value to select from the full "
+                "list of available emulators, or to create one interactively."
             ),
             required=False,
         )
@@ -457,11 +474,42 @@ class GradleRunCommand(GradleMixin, RunCommand):
             host_folder=f"{app_packages_path}",
         )
 
+    def prepare_target(
+        self,
+        app: FinalizedAppConfig,
+        *,
+        device_or_avd: str | None = None,
+        **options,
+    ):
+        """Select the device to run on, creating a new emulator if requested.
+
+        :param app: The config object for the app
+        :param device_or_avd: The device to target. If `None`, the user will
+            be asked to select a device. If `"auto"`, a default "beePhone"
+            device will be selected (and created if necessary).
+        """
+        device, name, avd = self.tools.android_sdk.select_target_device(device_or_avd)
+
+        # If there's no device ID, that means the emulator isn't running.
+        # If there's no AVD either, it means the user has chosen to create
+        # an entirely new emulator.
+        if device is None:
+            if avd is None:
+                avd = self.tools.android_sdk.create_emulator(app)
+            else:
+                # Ensure the system image for the requested emulator is available.
+                # This step is only needed if the AVD already existed; you have to
+                # have an image available to create an AVD.
+                self.tools.android_sdk.verify_avd(avd)
+
+        self.target_device = device
+        self.target_name = name
+        self.target_avd = avd
+
     def run_app(
         self,
         app: FinalizedAppConfig,
         passthrough: list[str],
-        device_or_avd=None,
         extra_emulator_args=None,
         shutdown_on_exit=False,
         revoke_permissions: list[str] | None = None,
@@ -473,8 +521,6 @@ class GradleRunCommand(GradleMixin, RunCommand):
 
         :param app: The config object for the app
         :param passthrough: The list of arguments to pass to the app
-        :param device_or_avd: The device to target. If ``None``, the user will
-            be asked to re-run the command selecting a specific device.
         :param extra_emulator_args: Any additional arguments to pass to the emulator.
         :param shutdown_on_exit: Should the emulator be shut down on exit?
         :param revoke_permissions: A list of permissions to revoke before launching
@@ -482,21 +528,12 @@ class GradleRunCommand(GradleMixin, RunCommand):
         :param forward_ports: A list of ports to forward for the app.
         :param reverse_ports: A list of ports to reversed for the app.
         """
-        device, name, avd = self.tools.android_sdk.select_target_device(device_or_avd)
+        device = self.target_device
+        name = self.target_name
+        avd = self.target_avd
 
-        # If there's no device ID, that means the emulator isn't running.
-        # If there's no AVD either, it means the user has chosen to create
-        # an entirely new emulator. Create the emulator (if necessary),
-        # then start it.
+        # If there's no device ID, the selected emulator isn't running; start it.
         if device is None:
-            if avd is None:
-                avd = self.tools.android_sdk.create_emulator()
-            else:
-                # Ensure the system image for the requested emulator is available.
-                # This step is only needed if the AVD already existed; you have to
-                # have an image available to create an AVD.
-                self.tools.android_sdk.verify_avd(avd)
-
             if extra_emulator_args:
                 extra = f" (with {' '.join(extra_emulator_args)})"
             else:
@@ -527,7 +564,7 @@ class GradleRunCommand(GradleMixin, RunCommand):
 
             # Install the latest APK file onto the device.
             with self.console.wait_bar("Installing new app version..."):
-                adb.install_apk(self.binary_path(app))
+                adb.install_apk(self.binary_path(app), package)
 
             if revoke_permissions:
                 # Revoke specified app permissions to ensure a reproducible

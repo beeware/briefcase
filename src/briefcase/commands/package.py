@@ -57,6 +57,30 @@ class PackageCommand(BaseCommand):
             # Ensure the dist folder exists.
             self.dist_path.mkdir(exist_ok=True)
 
+    def can_resume(self, app, **options):
+        """Determine if we can resume a packaging operation.
+
+        The default backend does not support resume; subclasses that support
+        resumable operations (e.g., notarization) should override this method.
+
+        :param app: The app being packaged
+        :returns: `True` if packaging can be resumed; `False` otherwise.
+        """
+        return False
+
+    def verify_resume_app(self, app, **options):
+        """Verify the app for a resumed packaging operation.
+
+        Called instead of `verify_app` when `can_resume()` returns
+        `True`. Verifies that tools are available and the required Python
+        version is present, but skips template and app-level checks that
+        were validated during the initial packaging pass.
+
+        :param app: app configuration
+        """
+        self.verify_app_tools(app)
+        self.verify_required_python(app)
+
     def package_app(self, app: FinalizedAppConfig, **options):
         """Package an application.
 
@@ -79,10 +103,15 @@ class PackageCommand(BaseCommand):
         :param update: Should the application be updated (and rebuilt) first?
         :param packaging_format: The format of the packaging artefact to create.
         """
-        template_file = self.bundle_path(app)
-        binary_file = self.binary_path(app)
+        # Annotate the packaging format onto the app so that distribution path
+        # resolution works correctly during the resume check.
+        app.packaging_format = packaging_format
 
-        if app.external_package_path:
+        resume = self.can_resume(app, **options)
+
+        if resume:
+            state = None
+        elif app.external_package_path:
             if not self.supports_external_packaging:
                 raise BriefcaseCommandError(
                     f"Briefcase cannot package external {self.platform} apps "
@@ -98,37 +127,39 @@ class PackageCommand(BaseCommand):
             # and other metadata. We *always* generate the template to ensure that
             # packaging metadata is up-to-date. If the app has been packaged before,
             # it will be necessary to confirm deletion of the old folder.
-            state = self.create_command(app, **options)
-        elif not template_file.exists():
-            state = self.create_command(app, **options)
-            state = self.build_command(app, **full_options(state, options))
-        elif update:
-            # If we're updating for packaging, update everything.
-            # This ensures everything in the packaged artefact is up to date,
-            # and is in a production state
-            state = self.update_command(
-                app,
-                update_resources=True,
-                update_requirements=True,
-                update_support=True,
-                **options,
-            )
-            state = self.build_command(app, **full_options(state, options))
-        elif not binary_file.exists():
-            state = self.build_command(app, **options)
+            state = self.create_command(app, recreate=True, **options)
         else:
-            state = None
+            needs_create = not self.bundle_path(app).exists()
+            if not needs_create:
+                # Template exists; check if we need to re-create
+                recreate = self.app_context_changed(app)
+            else:
+                recreate = False
 
-        # Annotate the packaging format onto the app
-        app.packaging_format = packaging_format
+            needs_build = not self.binary_path(app).exists()
 
-        # Verify the app, which will do final confirmation that we can
-        # package in the requested format.
-        self.verify_app(app)
+            if needs_create or recreate or needs_build:
+                state = self.build_command(app, recreate=recreate, **options)
+            elif update:
+                # If we're updating for packaging, update everything.
+                # This ensures everything in the packaged artefact is up to date,
+                # and is in a production state
+                state = self.update_command(
+                    app,
+                    update_resources=True,
+                    update_requirements=True,
+                    update_support=True,
+                    **options,
+                )
+                state = self.build_command(app, **full_options(state, options))
+            else:
+                state = None
 
-        # Make sure the dist folder exists, and doesn't contain an existing artefact for
-        # this app.
-        self.clean_dist_folder(app, **options)
+        if resume:
+            self.verify_resume_app(app, **options)
+        else:
+            self.verify_app(app)
+            self.clean_dist_folder(app, **options)
 
         # Package the app
         state = self.package_app(app, **full_options(state, options))
