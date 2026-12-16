@@ -7,6 +7,7 @@ from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.console import LogLevel
 from briefcase.exceptions import BriefcaseCommandError
 from briefcase.integrations.android_sdk import AndroidSigningConfig
+from briefcase.integrations.subprocess import SensitiveArg
 
 from ....utils import create_file
 
@@ -167,9 +168,9 @@ def test_execute_gradle_signed(
 
     package_command.tools.android_sdk.signing.select_keystore.return_value = (
         AndroidSigningConfig(
-            keystore_path=keystore_path,
+            keystore=keystore_path,
+            keystore_password="storepass",
             key_alias="mykey",
-            store_password="storepass",
             key_password="keypass",
         )
     )
@@ -177,8 +178,8 @@ def test_execute_gradle_signed(
     package_command.package_app(
         first_app_apk,
         keystore=str(keystore_path),
-        key_alias="mykey",
         keystore_password="storepass",
+        key_alias="mykey",
         key_password="keypass",
     )
 
@@ -189,9 +190,15 @@ def test_execute_gradle_signed(
             "plain",
             "assembleRelease",
             f"-Pandroid.injected.signing.store.file={keystore_path}",
-            "-Pandroid.injected.signing.store.password=storepass",
+            SensitiveArg(
+                "storepass",
+                prefix="-Pandroid.injected.signing.store.password=",
+            ),
             "-Pandroid.injected.signing.key.alias=mykey",
-            "-Pandroid.injected.signing.key.password=keypass",
+            SensitiveArg(
+                "keypass",
+                prefix="-Pandroid.injected.signing.key.password=",
+            ),
         ],
         cwd=package_command.bundle_path(first_app_apk),
         env=package_command.tools.android_sdk.env,

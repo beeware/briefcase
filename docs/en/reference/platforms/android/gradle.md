@@ -135,29 +135,27 @@ The following options can be provided at the command line when producing Android
 
 ### package { #android-package }
 
-#### `-i <path>` / `--keystore <path>`
+#### `--keystore <path>`
 
-The path to a keystore file to use for signing. While Briefcase defaults to
-creating a PKCS12 format keystore (with a `.p12` extension), it can also use
-legacy JKS format keystores (with a `.jks` extension).
+The path to an existing keystore file to use for signing. This can be a PKCS12 format keystore (usually with a `.p12` extension), or a legacy JKS format keystore (usually with a `.jks` extension).
 
 #### `--keystore-password <password>`
 
-The password for the keystore. If not provided, Briefcase will prompt for it.
+The password for the keystore. If not provided, the value of the [`BRIEFCASE_KEYSTORE_PASSWORD`][briefcase-keystore-password] environment variable will be used. The environment variable is the better choice, because a password provided on the command line will be included in Briefcase's log files.
 
 #### `--key-alias <alias>`
 
-The alias of the signing key within the keystore. If not provided, Briefcase will prompt for it.
+The alias of the signing key within the keystore.
 
 #### `--key-password <password>`
 
 The password for the signing key itself. If not provided, it defaults to the keystore password.
 
-If provided, these options will be used to sign the artefact non-interactively. If any required option is not provided, Briefcase will prompt for it in an interactive session, or fail if input is disabled.
+If all the required signing options are provided, the artefact will be signed non-interactively. Otherwise, Briefcase will prompt for any missing details in an interactive session, or fail if input is disabled.
 
 #### `--adhoc-sign`
 
-Create an unsigned release artefact, skipping the keystore signing step entirely. Useful for CI pipelines that handle signing separately, or for testing distribution.
+Create an unsigned release artefact, skipping the signing step entirely. This is useful when the artefact will be signed by another tool.
 
 ### run { #android-run }
 
@@ -427,37 +425,22 @@ For advice on how to deal with this situation, see the [Chaquopy FAQ](https://ch
 
 ### Signing of `briefcase package` artefacts
 
-When building an AAB or a Release APK, Briefcase will automatically sign the artefact using a [PKCS12 format](https://en.wikipedia.org/wiki/PKCS_12) keystore (`.p12`) file.
+Android requires that every app is signed, regardless of whether it's distributed through the Play Store, or by installing the APK directly. When building an AAB or a release APK, Briefcase will sign the artefact with a key from a keystore.
 
-You must supply the path to an existing keystore on the command line:
-
-```console
-$ briefcase package android --keystore /path/to/my-release-key.jks
-```
-
-If you are using a keystore that has been created with an alias or password, you can also supply those properties at the command line:
+If you don't specify a keystore, Briefcase will ask whether you want to create a new one, or use an existing one. To use an existing keystore without being prompted, set the [`BRIEFCASE_KEYSTORE_PASSWORD`][briefcase-keystore-password] environment variable, and provide the other details on the command line:
 
 ```console
-$ briefcase package android \
-    --keystore /path/to/my-release-key.jks \
-    --key-alias my-key \
-    --keystore-password s3cr3t
+$ briefcase package android --keystore /path/to/release-key.p12 --key-alias mykey
 ```
 
-If you do not specify a keystore, Briefcase will offer to discover existing keystores or create a new one. If you choose to create a new one, Briefcase will generate a new PKCS12 keystore at `<project-root>/.android/<bundle-identifier>.p12` using `keytool` from your JDK installation.
+Keep your keystore and its password secure and backed up. If you lose either of them, you won't be able to publish updates to your app. See the [Android code signing guide][code-signing-android] for more details.
 
-To produce an *unsigned* artefact (for example, when signing is handled externally in a CI pipeline), use `--adhoc-sign`:
+To produce an *unsigned* artefact, use `--adhoc-sign`:
 
 ```console
 $ briefcase package android --adhoc-sign
 ```
 
-/// note | Note
+By default, debug APKs (produced with `-p debug-apk`) are signed with the [Android SDK debug key](https://developer.android.com/studio/publish/app-signing#debug-mode). To sign a debug APK with your own key, provide the signing options on the command line.
 
-Keep your keystore file secure and backed up. If you lose it, you will not be able to publish updates to your app on the Play Store.
-
-///
-
-Debug APKs (produced with `-p debug-apk`) are signed automatically by the [Android SDK debug key](https://developer.android.com/studio/publish/app-signing#debug-mode) and do not go through this signing flow.
-
-If you have an existing project that configures signing via `build_gradle_extra_content`, Briefcase will detect the `signingConfig` block and defer to that configuration. A migration warning will be printed suggesting you switch to the `--keystore` flag instead.
+If your project already configures signing with a `signingConfig` in [`build_gradle_extra_content`][], Briefcase will defer to that configuration, and display a warning suggesting that you use the `--keystore` option instead.

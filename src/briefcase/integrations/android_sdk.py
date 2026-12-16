@@ -7,10 +7,9 @@ import shlex
 import shutil
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from briefcase.config import PEP508_NAME_RE, FinalizedAppConfig
 from briefcase.console import Console
@@ -23,7 +22,7 @@ from briefcase.exceptions import (
 )
 from briefcase.integrations.base import ManagedTool, ToolCache
 from briefcase.integrations.java import JDK
-from briefcase.integrations.subprocess import SubprocessArgT
+from briefcase.integrations.subprocess import SensitiveArg, SubprocessArgT
 
 DEVICE_NOT_FOUND = re.compile(r"^error: device '[^']*' not found")
 
@@ -1679,95 +1678,56 @@ run Briefcase again. The running emulator can then be selected from the list.
 
 @dataclass
 class AndroidSigningConfig:
-    keystore_path: Path
+    """The details needed to sign an Android app.
+
+    The log for a failed command includes the value of every local variable. The
+    passwords are excluded from the repr so that they don't appear there.
+
+    :param keystore: The path to the keystore
+    :param keystore_password: The password for the keystore
+    :param key_alias: The alias of the key in the keystore
+    :param key_password: The password for the key; defaults to the keystore password
+    """
+
+    keystore: Path
+    keystore_password: str = field(repr=False)
     key_alias: str
-    store_password: str
-    key_password: str
+    key_password: str | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if self.key_password is None:
+            self.key_password = self.keystore_password
 
 
 class AndroidSigning:
     def __init__(self, tools: ToolCache):
         self.tools = tools
 
-    @property
-    def _keytool(self) -> Path:
-        """Path to the keytool executable bundled with the JDK."""
-        ext = ".exe" if self.tools.host_os == "Windows" else ""
-        return self.tools.java.java_home / "bin" / f"keytool{ext}"
-
-    def _keystore_candidates(self, base_path: Path) -> list[Path]:
-        """Find candidate .jks keystore files in standard locations.
-
-        Searches the project folder, its .android subfolder, and ~/.android.
-
-        :param base_path: The base path (usually the project folder) to search.
-        """
-        search_paths = [
-            base_path,
-            base_path / ".android",
-            self.tools.home_path / ".android",
-        ]
-        candidates = []
-        for search_path in search_paths:
-            if search_path.is_dir():
-                candidates.extend(sorted(search_path.glob("*.p12")))
-                candidates.extend(sorted(search_path.glob("*.jks")))
-        return sorted(set(candidates))
-
-    def create_keystore(
-        self,
-        app: Any,
-        base_path: Path,
-        key_alias: str | None = None,
-        store_password: str | None = None,
-        key_password: str | None = None,
-    ) -> AndroidSigningConfig:
+    def create_keystore(self, app: FinalizedAppConfig, config: AndroidSigningConfig):
         """Create a new keystore for signing Android apps.
 
-        The keystore is created at <base_path>/.android/<bundle_identifier>.jks.
-
         :param app: The app being packaged
-        :param base_path: The project base path
-        :param key_alias: The key alias; prompted if not provided
-        :param store_password: The keystore password; prompted if not provided
-        :returns: An AndroidSigningConfig for the new keystore
+        :param config: The details of the keystore to create
         """
-        keystore_path = base_path / ".android" / f"{app.bundle_identifier}.p12"
+        config.keystore.parent.mkdir(parents=True, exist_ok=True)
 
-        if key_alias is None:
-            key_alias = self.tools.console.text_question(
-                description="Key alias",
-                intro="Enter an alias for the signing key.",
-                default="mykey",
-            )
-
-        if store_password is None:
-            store_password = self.tools.console.text_question(
-                description="Keystore password",
-                intro="Enter a password for the keystore.",
-            )
-
-        # PKCS12 keystores created by keytool must have the same password for
-        # the keystore and the key.
-        key_password = store_password
-
-        keystore_path.parent.mkdir(parents=True, exist_ok=True)
-
+        keytool = "keytool.exe" if self.tools.host_os == "Windows" else "keytool"
         with self.tools.console.wait_bar("Creating keystore..."):
             try:
                 # Based on the documentation for signing at
                 # https://developer.android.com/build/building-cmdline#sign_cmdline
+                # A PKCS12 keystore uses the same password for the keystore and the key.
                 self.tools.subprocess.run(
                     [
-                        self._keytool,
+                        self.tools.java.java_home / "bin" / keytool,
                         "-genkeypair",
                         "-v",
                         "-keystore",
-                        str(keystore_path),
+                        config.keystore,
                         "-storetype",
                         "PKCS12",
                         "-alias",
-                        key_alias,
+                        config.key_alias,
                         "-keyalg",
                         "RSA",
                         "-keysize",
@@ -1775,9 +1735,7 @@ class AndroidSigning:
                         "-validity",
                         "10000",
                         "-storepass",
-                        store_password,
-                        "-keypass",
-                        key_password,
+                        SensitiveArg(config.keystore_password),
                         "-dname",
                         (
                             f"CN={app.formal_name}, "
@@ -1793,100 +1751,137 @@ class AndroidSigning:
             f"""
 A new keystore has been created at:
 
-    {keystore_path}
+    {config.keystore}
 
-Keep this file secure and backed up. If you lose it, you will not be able to
-publish updates to this app.
+Keep this file and its password secure and backed up. If you lose either of them, you
+will not be able to publish updates to this app.
 
 In future, you can reuse this keystore by running:
 
-    $ briefcase package android --keystore {keystore_path}
+    $ briefcase package android --keystore "{config.keystore}"
 
 """
         )
-        return AndroidSigningConfig(
-            keystore_path=keystore_path,
-            key_alias=key_alias,
-            store_password=store_password,
-            key_password=key_password,
+
+    def _ask_for_keystore(self) -> tuple[Path, bool]:
+        """Ask the user for the location of a new or existing keystore.
+
+        :returns: The path to the keystore, and whether it needs to be created.
+        """
+        create = self.tools.console.selection_question(
+            description="Keystore",
+            intro=(
+                "Android apps must be signed with a key, which is stored in a keystore "
+                "file. Every update to an app must be signed with the same key."
+            ),
+            options={
+                True: "Create a new keystore",
+                False: "Use an existing keystore",
+            },
         )
+
+        def validate_path(value):
+            path = Path(value).expanduser()
+            if create and path.exists():
+                raise ValueError(f"{path} already exists, and won't be overwritten.")
+            if not create and not path.is_file():
+                raise ValueError(f"{path} does not exist.")
+            return True
+
+        path = self.tools.console.text_question(
+            description="Keystore path",
+            intro=(
+                "Where should the keystore be created? It must be kept private, so "
+                "don't commit it to version control. The usual extension is .p12."
+                if create
+                else "Where is the keystore?"
+            ),
+            validator=validate_path,
+        )
+        return Path(path).expanduser(), create
+
+    def _ask_for_password(self, confirm: bool) -> str:
+        """Ask the user for the password of a keystore.
+
+        :param confirm: Should the user be asked to enter the password twice?
+        """
+
+        def validate_password(value):
+            if not value:
+                raise ValueError("A password is required.")
+            return True
+
+        password = self.tools.console.text_question(
+            description="Keystore password",
+            intro="Enter the password for the keystore.",
+            validator=validate_password,
+            password=True,
+        )
+
+        def validate_confirmation(value):
+            if value != password:
+                raise ValueError("The passwords don't match.")
+            return True
+
+        if confirm:
+            self.tools.console.text_question(
+                description="Confirm keystore password",
+                intro="Enter the password again.",
+                validator=validate_confirmation,
+                password=True,
+            )
+        return password
 
     def select_keystore(
         self,
-        app: Any,
-        base_path: Path,
+        app: FinalizedAppConfig,
         keystore: str | None = None,
-        key_alias: str | None = None,
         keystore_password: str | None = None,
+        key_alias: str | None = None,
         key_password: str | None = None,
     ) -> AndroidSigningConfig:
         """Select or create a keystore for signing.
 
-        If ``keystore`` is provided it is treated as a path to a .jks keystore
-        file.  Otherwise keystores are discovered from standard locations and
-        the user is prompted to select one or create a new one.
+        The user will be prompted for any details that aren't provided.
 
         :param app: The app being packaged
-        :param base_path: The project base path
-        :param keystore: Path to a keystore file, or None to discover/create
-        :param key_alias: The key alias; prompted if not provided
-        :param keystore_password: The keystore password; prompted if not provided
-        :param key_password: The key password; defaults to keystore_password
-        :returns: An AndroidSigningConfig for the selected keystore
+        :param keystore: The path to an existing keystore
+        :param keystore_password: The keystore password; defaults to the value of the
+            `BRIEFCASE_KEYSTORE_PASSWORD` environment variable
+        :param key_alias: The alias of the key in the keystore
+        :param key_password: The key password; defaults to the keystore password
+        :returns: The details of the selected keystore
         """
-        if keystore is not None:
-            keystore_path = Path(keystore)
-            if not keystore_path.exists():
-                raise BriefcaseCommandError(
-                    f"Keystore file {str(keystore)!r} does not exist."
-                )
+        if keystore is None:
+            keystore_path, create = self._ask_for_keystore()
         else:
-            candidates = self._keystore_candidates(base_path)
+            keystore_path, create = Path(keystore), False
+            if not keystore_path.is_file():
+                raise BriefcaseCommandError(f"Keystore {keystore!r} does not exist.")
 
-            _CREATE_NEW = "__create_new__"
-            options = {_CREATE_NEW: "Create a new keystore"}
-            for path in candidates:
-                options[str(path)] = str(path)
-
-            selection = self.tools.console.selection_question(
-                description="Keystore",
-                intro="Select the keystore to use for signing, or create a new one.",
-                options=options,
-            )
-
-            if selection == _CREATE_NEW:
-                return self.create_keystore(
-                    app,
-                    base_path=base_path,
-                    key_alias=key_alias,
-                    store_password=keystore_password,
-                    key_password=key_password,
+        # Don't assign the password to a local variable; see AndroidSigningConfig.
+        config = AndroidSigningConfig(
+            # Gradle runs in a different folder, so the path must be absolute.
+            keystore=keystore_path.absolute(),
+            keystore_password=(
+                keystore_password
+                or self.tools.os.environ.get("BRIEFCASE_KEYSTORE_PASSWORD")
+                or self._ask_for_password(confirm=create)
+            ),
+            key_alias=(
+                key_alias
+                or self.tools.console.text_question(
+                    description="Key alias",
+                    intro="Enter the alias of the signing key in the keystore.",
+                    default="mykey",
                 )
-
-            keystore_path = Path(selection)
-
-        if key_alias is None:
-            key_alias = self.tools.console.text_question(
-                description="Key alias",
-                intro="Enter the alias of the signing key in the keystore.",
-                default="mykey",
-            )
-
-        if keystore_password is None:
-            keystore_password = self.tools.console.text_question(
-                description="Keystore password",
-                intro="Enter the password for the keystore.",
-            )
-
-        if key_password is None:
-            key_password = keystore_password
-
-        return AndroidSigningConfig(
-            keystore_path=keystore_path,
-            key_alias=key_alias,
-            store_password=keystore_password,
+            ),
             key_password=key_password,
         )
+        if create:
+            self.create_keystore(app, config)
+
+        return config
 
 
 class ADB:

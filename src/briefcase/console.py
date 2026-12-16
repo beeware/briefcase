@@ -846,10 +846,15 @@ class Console:
         self.prompt()
         self.prompt(f"{title}{'-' * (MAX_TEXT_WIDTH - len(title))}", style="bold")
 
-    def input(self, prompt: str, *, markup: bool = False):
+    def input(self, prompt: str, *, markup: bool = False, password: bool = False):
         """A simple input() interface, consistent with the Python builtin input().
 
         Prompt should be bold if markup is included.
+
+        :param prompt: The prompt to display to the user.
+        :param markup: True if the prompt contains Rich markup.
+        :param password: True if the input is a password, which shouldn't be echoed to
+            the screen or logged.
         """
         if not self.input_enabled:
             raise InputDisabled()
@@ -859,12 +864,16 @@ class Console:
 
         try:
             # Use underlying Rich input() to read from user
-            input_value = self._console_impl.input(escaped_prompt, markup=True)
+            input_value = self._console_impl.input(
+                escaped_prompt,
+                markup=True,
+                password=password,
+            )
         except EOFError:
             raise KeyboardInterrupt from None
 
         self.to_log(prompt)
-        self.to_log(f"User input: {input_value}")
+        self.to_log(f"User input: {'*' * 20 if password else input_value}")
 
         return input_value
 
@@ -931,7 +940,12 @@ class Console:
             self.warning(error_message)
             self.warning()
 
-    def input_text(self, prompt: str, default: str | None = None) -> str:
+    def input_text(
+        self,
+        prompt: str,
+        default: str | None = None,
+        password: bool = False,
+    ) -> str:
         """Prompt the user for text input.
 
         If no default is specified, the input will be returned as entered.
@@ -941,10 +955,12 @@ class Console:
 
         :param prompt: The prompt to display to the user.
         :param default: (optional) The response to return if the user provides no input.
+        :param password: True if the input is a password, which shouldn't be echoed to
+            the screen or logged.
         :returns: The content entered by the user.
         """
         try:
-            user_input = self.input(prompt)
+            user_input = self.input(prompt, password=password)
             if default is not None and user_input == "":
                 return default
         except InputDisabled:
@@ -992,17 +1008,18 @@ class Console:
         self,
         description,
         intro,
-        default,
+        default=None,
         validator=None,
         override_value=None,
+        password=False,
     ) -> str:
         """Ask the user a question whose answer is text.
 
         :param description: A short description of the question being asked. This text
             is used in prompts and a header bar prefacing the question.
         :param intro: An introductory paragraph explaining the question being asked.
-        :param default: The default value if the user hits enter without typing
-            anything.
+        :param default: (optional) The default value if the user hits enter without
+            typing anything.
         :param validator: (optional) A validator function; accepts a single input (the
             candidate response), returns True if the answer is valid, or raises
             ValueError() with a debugging message if the candidate value isn't valid.
@@ -1010,6 +1027,8 @@ class Console:
             to shortcut asking the question, such as when a command line option provides
             a value. If provided and valid, the header bar will be displayed, but the
             intro paragraph and option list will not.
+        :param password: True if the answer is a password, which shouldn't be echoed to
+            the screen or logged.
         :returns: a string, guaranteed to meet the validation criteria of ``validator``
         """
         self.divider(title=description)
@@ -1028,7 +1047,12 @@ class Console:
         self.prompt(self.textwrap(intro))
         self.prompt()
         while True:
-            answer = self.input_text(f"{description} [{default}]: ", default=default)
+            default_hint = "" if default is None else f" [{default}]"
+            answer = self.input_text(
+                f"{description}{default_hint}: ",
+                default=default,
+                password=password,
+            )
 
             if self._validate(answer, validator):
                 return answer

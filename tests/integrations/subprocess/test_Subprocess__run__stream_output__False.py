@@ -6,6 +6,7 @@ from unittest.mock import ANY
 import pytest
 
 from briefcase.console import LogLevel
+from briefcase.integrations.subprocess import SensitiveArg
 
 from .conftest import CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW
 
@@ -49,6 +50,21 @@ def test_call_with_path_arg(mock_sub, capsys, tmp_path, sub_kw):
         **sub_kw,
     )
     assert capsys.readouterr().out == ""
+
+
+def test_call_with_sensitive_arg(mock_sub, capsys, sub_kw):
+    """Sensitive arguments are passed in as-is, but aren't logged."""
+    mock_sub.tools.console.verbosity = LogLevel.DEBUG
+    args = ["hello", SensitiveArg("s3cr3t", prefix="--password=")]
+
+    mock_sub.run(args, stream_output=False)
+
+    mock_sub._subprocess.run.assert_called_with(
+        ["hello", "--password=s3cr3t"], **sub_kw
+    )
+    output = capsys.readouterr().out
+    assert "--password=****" in output
+    assert "s3cr3t" not in output + repr(args)
 
 
 @pytest.mark.parametrize(
