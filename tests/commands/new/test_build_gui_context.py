@@ -62,13 +62,13 @@ test_requires = [
 """,
         "pyproject_table_macOS": """\
 requires = [
-    "toga-cocoa~=0.5.0",
+    "toga-cocoa~=0.6.0",
     "std-nslog~=2.0.0; python_version < '3.14'",
 ]
 """,
         "pyproject_table_linux": """\
 requires = [
-    "toga-gtk~=0.5.0",
+    "toga-gtk~=0.6.0",
 ]
 """,
         "pyproject_table_linux_system_debian": """\
@@ -176,25 +176,25 @@ linuxdeploy_plugins = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.gnome.Platform"
-flatpak_runtime_version = "48"
+flatpak_runtime_version = "51"
 flatpak_sdk = "org.gnome.Sdk"
 """,
         "pyproject_table_windows": """\
 requires = [
-    "toga-winforms~=0.5.0",
+    "toga-winforms~=0.6.0",
 ]
 """,
         "pyproject_table_iOS": """\
 requires = [
-    "toga-iOS~=0.5.0",
+    "toga-iOS~=0.6.0",
 ]
 """,
         "pyproject_table_android": '''\
 requires = [
-    "toga-android~=0.5.0",
+    "toga-android~=0.6.0",
 ]
 
-base_theme = "Theme.MaterialComponents.Light.DarkActionBar"
+base_theme = "Theme.Material3.DayNight"
 
 build_gradle_dependencies = [
     "com.google.android.material:material:1.13.0",
@@ -213,7 +213,7 @@ build_gradle_dependencies = [
 ''',
         "pyproject_table_web": """\
 requires = [
-    "toga-web~=0.5.0",
+    "toga-web~=0.6.0",
 ]
 """,
     }
@@ -307,7 +307,7 @@ system_runtime_requires = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.freedesktop.Platform"
-flatpak_runtime_version = "25.08"
+flatpak_runtime_version = "26.08"
 flatpak_sdk = "org.freedesktop.Sdk"
 """,
         "pyproject_table_windows": """\
@@ -458,7 +458,7 @@ linuxdeploy_plugins = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.kde.Platform"
-flatpak_runtime_version = "6.9"
+flatpak_runtime_version = "6.11"
 flatpak_sdk = "org.kde.Sdk"
 
 # PySide6.QtWebEngineWidgets requires Kerberos libraries that are not included
@@ -576,7 +576,7 @@ system_runtime_requires = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.freedesktop.Platform"
-flatpak_runtime_version = "25.08"
+flatpak_runtime_version = "26.08"
 flatpak_sdk = "org.freedesktop.Sdk"
 """,
         "pyproject_table_windows": """\

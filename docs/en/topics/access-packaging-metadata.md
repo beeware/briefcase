@@ -1,6 +1,6 @@
 # Accessing Briefcase packaging metadata at runtime  { #access-packaging-metadata }
 
-When Briefcase installs your app, it adds a [PEP566](https://peps.python.org/pep-0566/) metadata file containing information about your app, and Briefcase itself. You can retrieve this information at runtime using the Python builtin library [`importlib.metadata`][]. `importlib.metadata` was added in Python 3.8; however, it has been backported and published on PyPI as [`importlib.metadata`][] for older versions of Python.
+When Briefcase installs your app, it adds a [PEP566](https://peps.python.org/pep-0566/) metadata file containing information about your app, and Briefcase itself. You can retrieve this information at runtime using the Python built-in library [`importlib.metadata`][]. `importlib.metadata` was added in Python 3.8; however, it has been backported and published on PyPI as [`importlib.metadata`][] for older versions of Python.
 
 To access application metadata at runtime, you can use the following code:
 

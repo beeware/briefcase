@@ -10,6 +10,7 @@ from unittest import mock
 import httpx2
 import pytest
 
+from briefcase.commands.base import TOML_SAFE_NONE
 from briefcase.config import GlobalConfig
 from briefcase.console import LogLevel
 from briefcase.debuggers.base import BaseDebugger, DebuggerConnectionMode
@@ -303,7 +304,16 @@ def test_unsupported_template_version(run_command, first_app_generated):
     run_command.verify_app = mock.MagicMock(wraps=run_command.verify_app)
 
     run_command._briefcase_toml.update(
-        {first_app_generated: {"briefcase": {"target_version": "0.3.16"}}}
+        {
+            first_app_generated: {
+                "briefcase": {
+                    "target_version": "0.3.16",
+                    "python_version": run_command.tools.platform.python_version(),
+                    "template_hash": TOML_SAFE_NONE,
+                },
+                "context": {"version": "0.0.1"},
+            }
+        }
     )
 
     with pytest.raises(

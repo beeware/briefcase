@@ -86,3 +86,10 @@ def test_target_windows_build(create_command, first_app_templated):
         "briefcase": {"target_windows_build": 10240}
     }
     assert create_command.target_windows_build(first_app_templated) == 10240
+
+
+def test_support_lib_path(create_command, first_app_config, tmp_path):
+    """The Windows support library path is the root of the support package."""
+    create_command.support_path = MagicMock(return_value=tmp_path / "support")
+
+    assert create_command.support_lib_path(first_app_config) == tmp_path / "support"

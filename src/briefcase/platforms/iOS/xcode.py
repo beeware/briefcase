@@ -119,6 +119,8 @@ class iOSSigningIdentity:
 class iOSXcodePassiveMixin(iOSMixin):
     output_format = "Xcode"
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv"}
+    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
+    app_template_hash = "sha1:26262f6b3a2e14528b5cbc3a1289830aaf17e4c5"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -174,6 +176,58 @@ class iOSXcodePassiveMixin(iOSMixin):
                 """,
             )
         )
+
+    def permissions_context(
+        self,
+        app: FinalizedAppConfig,
+        x_permissions: dict[str, str],
+    ):
+        """Additional template context for permissions.
+
+        :param app: The config object for the app
+        :param x_permissions: The dictionary of known cross-platform permission
+            definitions.
+        :returns: The template context describing permissions for the app.
+        """
+        # The collection of info.plist entries
+        info = {}
+
+        if x_permissions["bluetooth"]:
+            info["NSBluetoothAlwaysUsageDescription"] = x_permissions["bluetooth"]
+        if x_permissions["camera"]:
+            info["NSCameraUsageDescription"] = x_permissions["camera"]
+        if x_permissions["microphone"]:
+            info["NSMicrophoneUsageDescription"] = x_permissions["microphone"]
+
+        if x_permissions["fine_location"]:
+            info["NSLocationWhenInUseUsageDescription"] = x_permissions["fine_location"]
+            info["NSLocationDefaultAccuracyReduced"] = False
+        elif x_permissions["coarse_location"]:
+            info["NSLocationWhenInUseUsageDescription"] = x_permissions[
+                "coarse_location"
+            ]
+            info["NSLocationDefaultAccuracyReduced"] = True
+
+        if x_permissions["background_location"]:
+            if "NSLocationWhenInUseUsageDescription" not in info:
+                info["NSLocationWhenInUseUsageDescription"] = x_permissions[
+                    "background_location"
+                ]
+            info["NSLocationAlwaysAndWhenInUseUsageDescription"] = x_permissions[
+                "background_location"
+            ]
+            info["UIBackgroundModes"] = ["processing", "location"]
+
+        if x_permissions["photo_library"]:
+            info["NSPhotoLibraryAddUsageDescription"] = x_permissions["photo_library"]
+
+        # Override any info.plist entries with the platform specific definitions
+        info.update(getattr(app, "info", {}))
+
+        return {
+            "info": info,
+            "entitlements": getattr(app, "entitlement", {}),
+        }
 
 
 class iOSXcodeMixin(iOSXcodePassiveMixin):
@@ -596,7 +650,13 @@ or
 
 class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
     description = "Create and populate a iOS Xcode project."
-    app_template_hash = "sha1:2d6805fe1d02b6c46197366d36cac97415cf101b"
+
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        :param app: The config object for the app
+        """
+        return self.support_path(app) / "Python.xcframework/lib"
 
     def support_package_url(self, support_revision: str) -> str:
         """The URL of the support package to use for apps of this type."""
@@ -610,57 +670,6 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
                 f"{self.python_version_tag}.{micro}/"
                 f"python-{self.python_version_tag}.{support_revision}-iOS-XCframework.tar.gz"
             )
-
-    def permissions_context(
-        self,
-        app: FinalizedAppConfig,
-        x_permissions: dict[str, str],
-    ):
-        """Additional template context for permissions.
-
-        :param app: The config object for the app
-        :param x_permissions: The dictionary of known cross-platform permission
-            definitions.
-        :returns: The template context describing permissions for the app.
-        """
-        # The collection of info.plist entries
-        info = {}
-
-        if x_permissions["bluetooth"]:
-            info["NSBluetoothAlwaysUsageDescription"] = x_permissions["bluetooth"]
-        if x_permissions["camera"]:
-            info["NSCameraUsageDescription"] = x_permissions["camera"]
-        if x_permissions["microphone"]:
-            info["NSMicrophoneUsageDescription"] = x_permissions["microphone"]
-
-        if x_permissions["fine_location"]:
-            info["NSLocationWhenInUseUsageDescription"] = x_permissions["fine_location"]
-            info["NSLocationDefaultAccuracyReduced"] = False
-        elif x_permissions["coarse_location"]:
-            info["NSLocationWhenInUseUsageDescription"] = x_permissions[
-                "coarse_location"
-            ]
-            info["NSLocationDefaultAccuracyReduced"] = True
-
-        if x_permissions["background_location"]:
-            if "NSLocationWhenInUseUsageDescription" not in info:
-                info["NSLocationWhenInUseUsageDescription"] = x_permissions[
-                    "background_location"
-                ]
-            info["NSLocationAlwaysAndWhenInUseUsageDescription"] = x_permissions[
-                "background_location"
-            ]
-            info["UIBackgroundModes"] = ["processing", "location"]
-
-        if x_permissions["photo_library"]:
-            info["NSPhotoLibraryAddUsageDescription"] = x_permissions["photo_library"]
-
-        # Override any info.plist entries with the platform specific definitions
-        info.update(getattr(app, "info", {}))
-
-        return {
-            "info": info,
-        }
 
     def create_app_environment(
         self,
@@ -731,14 +740,11 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
             support_min_version = versions.get("Min iOS version", "13.0")
 
         # Check that the app's definition is compatible with the support package.
-        # If the app doesn't specify a minimum version, use the support package
-        # minimum version as a default.
-        ios_min_version = getattr(app, "min_os_version", support_min_version)
-
-        if Version(ios_min_version) < Version(support_min_version):
+        if Version(app.min_os_version) < Version(support_min_version):
             raise BriefcaseCommandError(
-                f"Your iOS app specifies a minimum iOS version of {ios_min_version}, "
-                f"but the support package only supports {support_min_version}"
+                "Your iOS app specifies a minimum iOS version of "
+                f"{app.min_os_version}, but the support package only "
+                f"supports {support_min_version}"
             )
 
         # Perform the initial install pass targeting the "iphoneos" platform
@@ -749,13 +755,13 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
                 requires,
                 allow_editable=False,
                 require_binary=self.require_binary_installs,
-                min_os_version=ios_min_version,
+                min_os_version=app.min_os_version,
                 extra_installer_args=app.requirement_installer_args,
                 install_path=app_packages_path.parent / "app_packages.iphoneos",
                 install_hint=f"""
 
 This may be because the `iphoneos` wheels that are available are not compatible
-with Python {self.python_version_tag} and a minimum iOS version of {ios_min_version}.
+with Python {self.python_version_tag} and a minimum iOS version of {app.min_os_version}.
 """,
             )
 
@@ -775,7 +781,7 @@ with Python {self.python_version_tag} and a minimum iOS version of {ios_min_vers
                 requires,
                 allow_editable=False,
                 require_binary=self.require_binary_installs,
-                min_os_version=ios_min_version,
+                min_os_version=app.min_os_version,
                 extra_installer_args=app.requirement_installer_args,
                 install_path=app_packages_path.parent / "app_packages.iphonesimulator",
                 install_hint=f"""
@@ -783,7 +789,7 @@ with Python {self.python_version_tag} and a minimum iOS version of {ios_min_vers
 This may indicate that an `iphoneos` wheel could be found, but an
 `iphonesimulator` wheel could not be found; or that the `iphonesimulator`
 binary wheels that are available are not compatible with
-Python {self.python_version_tag} and a minimum iOS version of {ios_min_version}.
+Python {self.python_version_tag} and a minimum iOS version of {app.min_os_version}.
 """,
             )
 
@@ -1104,7 +1110,7 @@ class iOSXcodeRunCommand(iOSXcodeMixin, RunCommand):
                     "xcrun",
                     "simctl",
                     "launch",
-                    "--console",
+                    "--console-pty",
                     self.target_device.udid,
                     app.bundle_identifier,
                     *passthrough,

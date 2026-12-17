@@ -110,15 +110,24 @@ The icon will also be used to populate the splash screen. You can specify a back
 
 Android projects do not support installer images.
 
-## Colors
+## Colors  { #android-colors }
 
 Android allows for some customization of the colors used by your app:
 
 * [`base_theme`][] is used to set the base Android theme.
 * [`accent_color`][] is used as a subtle highlight throughout your app to call attention to key elements. It's used on things like form labels and inputs.
-* [`primary_color`][] is the main branding color of the app and is used to color the app bar in the main window.
+* [`primary_color`][] is the main branding color of the app. Material 3 themes use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
 * [`primary_color_dark`][] is used alongside the primary color to color the status bar at the top of the screen.
+* [`primary_text_color`][] is the color of text and icons drawn on the primary color, such as button labels.
 * [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
+
+[`accent_color`][], [`primary_color`][], [`primary_color_dark`][] and [`primary_text_color`][] can each be a single color, used in both light and dark mode; or an inline table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
+
+```toml
+primary_color = { day = "#5B2A8C", night = "#D4BBFF" }
+```
+
+Material 3 dark themes expect a lighter primary color than light themes do.
 
 ## Additional options
 
@@ -234,17 +243,15 @@ Additional content that will be added verbatim just before the closing `</activi
 
 ### `base_theme`
 
-The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`
+The base theme for the application. Defaults to `Theme.AppCompat.Light.DarkActionBar`.
 
 <a name="android.build_gradle_dependencies"><!-- needed for compatibility with 0.3.25 docs build -->
 
 ### `build_gradle_dependencies`
 
-The list of libraries that should be linked into the Android application. Each library should be a versioned Maven package specifier. If unspecified, three libraries will be linked into the app:
+The list of libraries that should be linked into the Android application, in addition to `androidx.appcompat:appcompat`, which is always linked. Each library should be a versioned Maven package specifier.
 
-* `androidx.appcompat:appcompat:1.0.2`
-* `androidx.constraintlayout:constraintlayout:1.1.3`
-* `androidx.swiperefreshlayout:swiperefreshlayout:1.1.0`
+Some Toga widgets need additional libraries. New Toga projects list these libraries as comments in this setting, so you can enable the ones your app uses.
 
 ### `build_gradle_extra_content`
 
@@ -267,6 +274,17 @@ will result in an `AndroidManifest.xml` declaration of:
 ```
 
 The use of some cross-platform permissions will imply the addition of features; see [the discussion on Android permissions][android-permissions] for more details.
+
+### `google_services_json`
+
+The path, relative to your project, of the `google-services.json` file for your app's Firebase project. If this is defined, the file is copied into the Android project, and the app is built with Firebase Cloud Messaging, so it can receive push messages. The Android package name registered in Firebase must match your app's (for example, `com.example.helloworld`). If the file changes, run `briefcase update android --update-resources` to copy it into the project again.
+
+/// warning | Do not commit this file to version control!
+
+The `google-services.json` file contains sensitive information, such as API keys. It should *not* be committed to version control. Any user needing to build the app should download the file from the Firebase console into the location specified in `pyproject.toml`. If you need to build your project in a CI system, the file content should be treated as a secret and injected as part of the build process.
+
+///
+
 
 ### `min_os_version`
 
@@ -332,6 +350,7 @@ Briefcase cross platform permissions map to `<uses-permission>` declarations in 
 * [`permission.fine_location`][permissionfine_location]: `android.permission.ACCESS_FINE_LOCATION`
 * [`permission.background_location`][permissionbackground_location]: `android.permission.ACCESS_BACKGROUND_LOCATION`
 * [`permission.photo_library`][permissionphoto_library]: `android.permission.READ_MEDIA_VISUAL_USER_SELECTED`
+* [`permission.notifications`][permissionnotifications]: `android.permission.POST_NOTIFICATIONS`
 
 Every application will be automatically granted the `android.permission.INTERNET` and `android.permission.NETWORK_STATE` permissions.
 

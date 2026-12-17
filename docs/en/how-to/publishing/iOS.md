@@ -24,13 +24,11 @@ Use Briefcase to open the Xcode project associated with your project.
 
 In order to submit your app to the App Store, you will need to provide a range of screenshots:
 
-- 3-5 screenshots running on a 6.5" iPhone (e.g., iPhone 14 Plus)
-- 3-5 screenshots running on a 5.5" iPhone (e.g., iPhone 8 Plus)
-- 3-5 screenshots running on an 12.9" iPad Pro (Gen 6; without a physical home button)
-- 3-5 screenshots running on an 12.9" iPad Pro (Gen 2; with a physical home button)
-- (optionally) 3-5 screenshots running on a 6.7" iPhone (e.g., iPhone 14 Pro Max)
+- 3-5 screenshots running on a 6.3" iPhone (e.g. iPhone 18 Pro)
+- 3-5 screenshots running on a 13" iPad Pro (M4 or newer)
+- (optionally) 3-5 screenshots running on an iPhone Duo
 
-The iOS and iPad simulators have a "Save Screen" button in their title bar; this will capture screenshots of the necessary size.
+The iOS and iPad simulators have a "Screenshot" button in their title bar; this will capture screenshots of the necessary size.
 
 You can change simulator device by clicking on the device target int the top bar of the Xcode window. Click on the device name, and select the device from the list. If the device you need doesn't exist on this list, click on "Manage Run Destinations" to add a simulator for that device type.
 

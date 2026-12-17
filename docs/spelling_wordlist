@@ -27,15 +27,20 @@ BeeWare's
 blobless
 BMP
 breakpoint
+Briefcase
+Briefcase's
 Bugfix
 Bugfixes
+bytecode
 CachyOS
 ce
 CentOS
 CFBundleExecutable
 CFBundleTypeRole
 Chaquopy
+Chaquopy's
 checkmarks
+CI
 cibuildwheel
 CLI
 cmd
@@ -74,6 +79,7 @@ Flatpak
 FlatPak
 Flatpaks
 fosstodon
+framework's
 Freedesktop
 FreeDesktop
 geolocation
@@ -92,9 +98,12 @@ HTTPS
 HTTPX
 IANA
 iCloud
+ID's
+identity's
 IDEs
 indygreg's
 installable
+installer's
 iOS
 iPadOS
 jarsigner
@@ -132,6 +141,7 @@ natively
 NDK
 NET's
 NFS
+Nobara
 NSIS
 NumPy
 OpenJDK
@@ -180,6 +190,7 @@ PythonAnywhere
 RCEdit
 README
 RedHat
+reinstalls
 REPL
 ReST
 reStructuredText
@@ -206,6 +217,7 @@ Setuptools
 SHA
 SKU
 socat
+Sonoma
 SPDX
 squircle
 SSL
@@ -221,6 +233,8 @@ templated
 TestFlight
 Tk
 Tkinter
+Toga
+Toga's
 toml
 toolkits
 Toolset
@@ -262,6 +276,7 @@ WearOS
 WebKit
 WiX
 WPF
+WSL
 Wunjo
 Xauth
 Xcode

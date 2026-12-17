@@ -252,3 +252,12 @@ def test_missing_runtime_config(create_command, first_app_config):
         ),
     ):
         create_command.output_format_template_context(first_app_config)
+
+
+def test_support_lib_path(create_command, first_app_config, tmp_path):
+    """The Linux support library path is inside the Standalone Python build."""
+    create_command.support_path = MagicMock(return_value=tmp_path / "support")
+
+    assert create_command.support_lib_path(first_app_config) == (
+        tmp_path / "support/python/lib"
+    )

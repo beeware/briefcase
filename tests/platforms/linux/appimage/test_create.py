@@ -252,3 +252,12 @@ def test_output_format_no_docker(create_command, first_app_config):
     context = create_command.output_format_template_context(first_app_config)
 
     assert "use_non_root_user" not in context
+
+
+def test_support_lib_path(create_command, first_app_config, tmp_path):
+    """The Linux support library path is inside the Standalone Python build."""
+    create_command.support_path = MagicMock(return_value=tmp_path / "support")
+
+    assert create_command.support_lib_path(first_app_config) == (
+        tmp_path / "support/python/lib"
+    )

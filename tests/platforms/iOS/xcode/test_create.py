@@ -39,6 +39,48 @@ def test_unsupported_host_os(create_command, host_os):
         create_command()
 
 
+def test_finalize_default_min_os_version(create_command, first_app_config):
+    """If the app doesn't specify a min OS version, finalizing applies the default."""
+    assert getattr(first_app_config, "min_os_version", None) is None
+
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
+
+    assert finalized_app_config.min_os_version == "17.0"
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
+
+
+@pytest.mark.parametrize(
+    ("value", "finalized"),
+    [
+        pytest.param("24.5", "24.5", id="str"),
+        pytest.param("24.5.1", "24.5", id="long-str"),
+        pytest.param(24, "24.0", id="int"),
+        pytest.param(None, "17.0", id="None"),
+    ],
+)
+def test_finalize_explicit_min_os_version(
+    create_command,
+    first_app_config,
+    value,
+    finalized,
+):
+    """If the app explicitly specifies a min OS version, that version takes priority."""
+    first_app_config.min_os_version = value
+
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
+
+    assert finalized_app_config.min_os_version == finalized
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
+
+
 @pytest.mark.parametrize(
     ("version", "revision", "expected"),
     [
@@ -149,14 +191,14 @@ def test_install_requirements(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="12.0",
+        min_os_version="17.0",
         extra_installer_args=["-f", "./wheels"],
         install_path=bundle_path / "app_packages.iphoneos",
         install_hint=(
             "\n\n"
             "This may be because the `iphoneos` wheels that are available "
             "are not compatible\n"
-            "with Python 3.X and a minimum iOS version of 12.0.\n"
+            "with Python 3.X and a minimum iOS version of 17.0.\n"
         ),
     )
     mock_sim_venv.install_requirements.assert_called_once_with(
@@ -166,7 +208,7 @@ def test_install_requirements(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="12.0",
+        min_os_version="17.0",
         extra_installer_args=["-f", "./wheels"],
         install_path=bundle_path / "app_packages.iphonesimulator",
         install_hint=(
@@ -175,7 +217,7 @@ def test_install_requirements(
             "`iphonesimulator` wheel could not be found; or that the "
             "`iphonesimulator`\n"
             "binary wheels that are available are not compatible with\n"
-            "Python 3.X and a minimum iOS version of 12.0.\n"
+            "Python 3.X and a minimum iOS version of 17.0.\n"
         ),
     )
 
@@ -190,12 +232,6 @@ def test_legacy_support_format(
     tmp_path,
 ):
     """A support package is in the legacy format is still supported."""
-    # Remove the version tag from the framework if the test requires
-    if include_version:
-        version = "12.0"
-    else:
-        version = "13.0"
-
     # If we're testing an old config, delete the xcframework. This deletes the platform
     # config folders, forcing a fallback to the older locations.
     shutil.rmtree(
@@ -236,7 +272,7 @@ def test_legacy_support_format(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version=version,
+        min_os_version="17.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.iphoneos",
         install_hint=mock.ANY,
@@ -248,7 +284,7 @@ def test_legacy_support_format(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version=version,
+        min_os_version="17.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.iphonesimulator",
         install_hint=mock.ANY,
@@ -600,4 +636,27 @@ def test_permissions_context(create_command, first_app, permissions, info, conte
     # Extract the cross-platform permissions
     x_permissions = create_command._x_permissions(first_app)
     # Check that the final platform permissions are rendered as expected.
-    assert context == create_command.permissions_context(first_app, x_permissions)
+    assert create_command.permissions_context(first_app, x_permissions) == {
+        **context,
+        "entitlements": {},
+    }
+
+
+def test_entitlements_context(create_command, first_app):
+    """Platform-specific entitlements can be added to the context."""
+    first_app.permission = {}
+    first_app.entitlement = {"aps-environment": "development"}
+    x_permissions = create_command._x_permissions(first_app)
+
+    context = create_command.permissions_context(first_app, x_permissions)
+
+    assert context["entitlements"] == {"aps-environment": "development"}
+
+
+def test_support_lib_path(create_command, first_app, tmp_path):
+    """The iOS support library path is the shared lib folder of the XCframework."""
+    create_command.support_path = mock.MagicMock(return_value=tmp_path / "support")
+
+    assert create_command.support_lib_path(first_app) == (
+        tmp_path / "support/Python.xcframework/lib"
+    )

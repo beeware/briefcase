@@ -7,6 +7,8 @@ from packaging.version import Version
 from briefcase.exceptions import BriefcaseCommandError, UnsupportedHostError
 from briefcase.platforms.android.gradle import GradleCreateCommand
 
+from ....utils import create_file
+
 
 @pytest.fixture
 def create_command(dummy_console, tmp_path, first_app_config):
@@ -49,6 +51,47 @@ def test_unsupported_template_version(create_command, first_app_config):
         create_command(first_app_config)
 
     create_command.verify_app.assert_called_once_with(first_app_config)
+
+
+def test_finalize_default_min_os_version(create_command, first_app_config):
+    """If the app doesn't specify a min OS version, finalizing applies the default."""
+    assert getattr(first_app_config, "min_os_version", None) is None
+
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
+
+    assert finalized_app_config.min_os_version == 24
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
+
+
+@pytest.mark.parametrize(
+    ("value", "finalized"),
+    [
+        pytest.param("32", 32, id="str"),
+        pytest.param(32, 32, id="int"),
+        pytest.param(None, 24, id="int"),
+    ],
+)
+def test_finalize_explicit_min_os_version(
+    create_command,
+    first_app_config,
+    value,
+    finalized,
+):
+    """If the app explicitly specifies a min OS version, that version takes priority."""
+    first_app_config.min_os_version = value
+
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
+
+    assert finalized_app_config.min_os_version == finalized
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 def test_support_package_filename(create_command):
@@ -101,24 +144,10 @@ def test_version_code(create_command, first_app_config, version, build, version_
 
 
 @pytest.mark.parametrize(
-    ("input", "output", "has_warning"),
+    ("input", "output"),
     [
-        (
-            None,
-            {
-                "implementation": [
-                    "androidx.appcompat:appcompat:1.0.2",
-                    "androidx.constraintlayout:constraintlayout:1.1.3",
-                    "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-                ]
-            },
-            True,
-        ),
-        (
-            [],
-            {"implementation": []},
-            False,
-        ),
+        (None, {"implementation": []}),
+        ([], {"implementation": []}),
         (
             [
                 "com.example.foo:foo:1.2.3",
@@ -130,29 +159,16 @@ def test_version_code(create_command, first_app_config, version, build, version_
                     "com.example.bar:bar:2.3.4",
                 ]
             },
-            False,
         ),
     ],
 )
-def test_build_gradle_dependencies(
-    create_command,
-    first_app_config,
-    input,
-    output,
-    has_warning,
-    capsys,
-):
+def test_build_gradle_dependencies(create_command, first_app_config, input, output):
     """Validate that create adds version_code to the template context."""
     if input is not None:
         first_app_config.build_gradle_dependencies = input
 
     context = create_command.output_format_template_context(first_app_config)
     assert context["build_gradle_dependencies"] == output
-
-    assert (
-        "WARNING: App does not define build_gradle_dependencies"
-        in capsys.readouterr().out
-    ) == has_warning
 
 
 @pytest.mark.parametrize(
@@ -400,6 +416,21 @@ def test_android_abis(
                 "features": {},
             },
         ),
+        # Notifications permissions
+        (
+            {
+                "notifications": "I need to remind you",
+            },
+            {},
+            {
+                "permissions": {
+                    "android.permission.ACCESS_NETWORK_STATE": {},
+                    "android.permission.INTERNET": {},
+                    "android.permission.POST_NOTIFICATIONS": {},
+                },
+                "features": {},
+            },
+        ),
         # Bluetooth permissions
         (
             {
@@ -523,3 +554,29 @@ def test_permissions_context(create_command, first_app, permissions, features, c
     x_permissions = create_command._x_permissions(first_app)
     # Check that the final platform permissions are rendered as expected.
     assert context == create_command.permissions_context(first_app, x_permissions)
+
+
+def test_google_services_json(create_command, first_app_generated, tmp_path):
+    """If the app defines a Google services file, it's copied into the app module."""
+    bundle_path = tmp_path / "base_path/build/first-app/android/gradle"
+    create_command.install_app_resources(first_app_generated)
+    assert not (bundle_path / "app/google-services.json").exists()
+
+    first_app_generated.google_services_json = "config/google-services.json"
+    create_file(tmp_path / "base_path/config/google-services.json", "{}")
+    create_command.install_app_resources(first_app_generated)
+
+    assert (bundle_path / "app/google-services.json").read_text(
+        encoding="utf-8"
+    ) == "{}"
+
+
+def test_missing_google_services_json(create_command, first_app_generated):
+    """If the app's Google services file doesn't exist, an error is raised."""
+    first_app_generated.google_services_json = "config/nonexistent.json"
+
+    with pytest.raises(
+        BriefcaseCommandError,
+        match=r"Couldn't find Google services file config/nonexistent.json",
+    ):
+        create_command.install_app_resources(first_app_generated)

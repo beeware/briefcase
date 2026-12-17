@@ -15,26 +15,75 @@ from briefcase.platforms.macOS.app import macOSAppCreateCommand
 from ....utils import (
     create_file,
     create_installed_package,
+    create_json_file,
     create_plist_file,
     mock_tgz_download,
 )
 
 
 @pytest.fixture
-def create_command(dummy_console, mock_other_venv, tmp_path, first_app_templated):
+def create_command(dummy_console, mock_other_venv, tmp_path):
     command = macOSAppCreateCommand(
         console=dummy_console,
         base_path=tmp_path / "base_path",
         data_path=tmp_path / "briefcase",
     )
 
-    command.generate_template = mock.MagicMock()
+    template_path = tmp_path / ".cookiecutters/template"
+
+    def _mock_generate_template(*args, **kwargs):
+        create_json_file(template_path / "cookiecutter.json", {})
+        return template_path
+
+    command.generate_template = mock.MagicMock(side_effect=_mock_generate_template)
     command.verify_not_on_icloud = mock.MagicMock()
     command.create_app_environment = mock.MagicMock(return_value=mock_other_venv)
     command.tools.sys = mock.MagicMock(spec_set=sys)
     command.tools.sys.version_info = (3, "X", 0)
 
     return command
+
+
+def test_finalize_default_min_os_version(create_command, first_app_config):
+    """If the app doesn't specify a min OS version, finalizing applies the default."""
+    assert getattr(first_app_config, "min_os_version", None) is None
+
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
+
+    assert finalized_app_config.min_os_version == "11.0"
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
+
+
+@pytest.mark.parametrize(
+    ("value", "finalized"),
+    [
+        pytest.param("24.5", "24.5", id="str"),
+        pytest.param("24.5.1", "24.5", id="long-str"),
+        pytest.param(24, "24.0", id="int"),
+        pytest.param(None, "11.0", id="int"),
+    ],
+)
+def test_finalize_explicit_min_os_version(
+    create_command,
+    first_app_config,
+    value,
+    finalized,
+):
+    """If the app explicitly specifies a min OS version, that version takes priority."""
+    first_app_config.min_os_version = value
+
+    finalized_app_config = create_command.finalize_app_config(
+        first_app_config,
+        test_mode=True,
+    )
+
+    assert finalized_app_config.min_os_version == finalized
+    # A property passed in as a kwarg is preserved
+    assert finalized_app_config.test_mode
 
 
 @pytest.mark.parametrize(
@@ -335,9 +384,9 @@ def test_permissions_context(
     assert context == create_command.permissions_context(first_app, x_permissions)
 
 
-def test_generate_app_template(create_command, first_app, tmp_path):
+def test_generate_app_template(create_command, first_app_templated, tmp_path):
     """After the app is generated, the location is checked for iCloud markers."""
-    create_command.generate_app_template(first_app)
+    create_command.generate_app_template(first_app_templated)
 
     # The template was generated. Check some basic details, but not the full context.
     create_command.generate_template.assert_called_once_with(
@@ -349,7 +398,10 @@ def test_generate_app_template(create_command, first_app, tmp_path):
     )
 
     # iCloud was verified, with cleanup.
-    create_command.verify_not_on_icloud.assert_called_once_with(first_app, cleanup=True)
+    create_command.verify_not_on_icloud.assert_called_once_with(
+        first_app_templated,
+        cleanup=True,
+    )
 
 
 def test_universal_managed_python(monkeypatch, create_command, first_app):
@@ -530,13 +582,13 @@ def test_install_app_packages(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="10.12",
+        min_os_version="11.0",
         extra_installer_args=["-f", "./wheels"],
         install_path=bundle_path / f"app_packages.{host_arch}",
         install_hint=(
             "\n\n"
             f"This may be because an {host_arch} wheel that is compatible with\n"
-            "Python 3.X and a minimum macOS version of 10.12\n"
+            "Python 3.X and a minimum macOS version of 11.0\n"
             "is not available.\n"
         ),
     )
@@ -548,13 +600,13 @@ def test_install_app_packages(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="10.12",
+        min_os_version="11.0",
         extra_installer_args=["-f", "./wheels"],
         install_path=bundle_path / f"app_packages.{other_arch}",
         install_hint=(
             "\n\n"
             f"This may be because an {other_arch} wheel that is compatible with\n"
-            "Python 3.X and a minimum macOS version of 10.12\n"
+            "Python 3.X and a minimum macOS version of 11.0\n"
             "is not available.\n"
             "\n"
             "You may need to build a non-universal app by setting:\n"
@@ -872,8 +924,6 @@ def test_min_os_version_python_provided(
         ),
     )
 
-    bundle_path = base_path / "build/first-app/macos/app"
-
     # Configure a non-universal app with requirements.
     first_app_templated.requires = ["first", "second==1.2.3", "third>=3.2.1"]
     first_app_templated.universal_build = False
@@ -887,34 +937,19 @@ def test_min_os_version_python_provided(
     # Mock the merge command so we can confirm it was not invoked.
     create_command.merge_app_packages = mock.Mock()
 
-    create_command.install_app_requirements(first_app_templated, mock_venv)
+    # Try to install requirements. The default macOS min version is 11.0;
+    # but the Python-provided config specifies 12.1, so an error is raised.
+    with pytest.raises(
+        BriefcaseCommandError,
+        match=(
+            r"Your macOS app specifies a minimum macOS version of 11.0, "
+            r"but the support package only supports 12.1"
+        ),
+    ):
+        create_command.install_app_requirements(first_app_templated, mock_venv)
 
-    # A request was made to install requirements on the host arch
-    mock_venv.install_requirements.assert_called_once_with(
-        [
-            "first",
-            "second==1.2.3",
-            "third>=3.2.1",
-        ],
-        allow_editable=False,
-        require_binary=True,
-        min_os_version="12.1",
-        extra_installer_args=[],
-        install_path=bundle_path / "First App.app/Contents/Resources/app_packages",
-        install_hint=mock.ANY,
-    )
-
-    # We didn't try to find binary packages
-    create_command.find_binary_packages.assert_not_called()
-
-    # An attempt was made thin the "other" arch packages.
-    create_command.thin_app_packages.assert_called_once_with(
-        bundle_path / "First App.app/Contents/Resources/app_packages",
-        arch="arm64",
-    )
-
-    # An attempt was made to merge packages.
-    create_command.merge_app_packages.assert_not_called()
+    # No request was made to install requirements
+    mock_venv.install_requirements.assert_not_called()
 
 
 def test_no_python_env_metadata(mock_venv, create_command, first_app_templated):
@@ -1041,7 +1076,7 @@ def test_install_app_packages_no_binary(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="10.12",
+        min_os_version="11.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.arm64",
         install_hint=mock.ANY,
@@ -1134,7 +1169,7 @@ def test_install_app_packages_failure(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="10.12",
+        min_os_version="11.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.arm64",
         install_hint=mock.ANY,
@@ -1147,7 +1182,7 @@ def test_install_app_packages_failure(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="10.12",
+        min_os_version="11.0",
         extra_installer_args=[],
         install_path=bundle_path / "app_packages.x86_64",
         install_hint=mock.ANY,
@@ -1210,7 +1245,7 @@ def test_install_app_packages_non_universal(
         ],
         allow_editable=False,
         require_binary=True,
-        min_os_version="10.12",
+        min_os_version="11.0",
         extra_installer_args=[],
         install_path=bundle_path / "First App.app/Contents/Resources/app_packages",
         install_hint=mock.ANY,
@@ -1440,3 +1475,13 @@ support_path="First App.app/Contents/Resources/python"
     # Old content no longer exists.
     assert not (resource_path / "lib/old.so").exists()
     assert not (resource_path / "other/content.txt").exists()
+
+
+def test_support_lib_path(create_command, first_app, tmp_path):
+    """The macOS support library path is inside the Python framework."""
+    assert create_command.support_lib_path(first_app) == (
+        tmp_path
+        / "base_path/build/first-app/macos/app/support"
+        / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+        / "Versions/Current/lib"
+    )

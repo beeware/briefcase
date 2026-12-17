@@ -18,18 +18,14 @@ from briefcase.commands import (
     RunCommand,
     UpdateCommand,
 )
-from briefcase.config import FinalizedAppConfig
+from briefcase.config import DraftAppConfig, FinalizedAppConfig
 from briefcase.console import ANSI_ESC_SEQ_RE_DEF
 from briefcase.debuggers.base import (
     AppPackagesPathMappings,
     DebuggerConnectionMode,
 )
 from briefcase.exceptions import BriefcaseCommandError
-from briefcase.integrations.android_sdk import (
-    ADB,
-    AndroidSDK,
-    min_api_level,
-)
+from briefcase.integrations.android_sdk import ADB, AndroidSDK
 from briefcase.integrations.subprocess import SubprocessArgT
 
 if TYPE_CHECKING:
@@ -87,6 +83,9 @@ class GradleMixin(_MixinBase):
     output_format = "gradle"
     platform = "android"
     platform_target_version = "0.3.27"
+    hidden_app_properties: Collection[str] = {"permission", "feature"}
+    app_template_hash = "sha1:27f6c4edd7cab3390ebc87fd9c2b352a0aa7a631"
+    min_android_sdk_level = 24
 
     @property
     def packaging_formats(self):
@@ -158,6 +157,17 @@ class GradleMixin(_MixinBase):
             encoding=self.tools.system_encoding,
         )
 
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a `min_os_version`
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_android_sdk_level
+
+        # Ensure that the `min_os_version` is an int so it can be compared numerically
+        app.min_os_version = int(app.min_os_version)
+
+        return super().finalize_app_config(app, **kwargs)
+
     def verify_tools(self):
         """Verify that the Android APK tools in `briefcase` will operate on this system,
         downloading tools as needed."""
@@ -165,81 +175,6 @@ class GradleMixin(_MixinBase):
         AndroidSDK.verify(tools=self.tools)
         if not self.is_clone:
             self.console.add_log_file_extra(self.tools.android_sdk.list_packages)
-
-
-class GradleCreateCommand(GradleMixin, CreateCommand):
-    description = "Create and populate an Android Gradle project."
-    app_template_hash = "sha1:0a2b6eb5562b6d435c6ae60351fd5339895c844c"
-    hidden_app_properties: Collection[str] = {"permission", "feature"}
-
-    def cleanup_app_content(self, app: FinalizedAppConfig):
-        # Chaquopy manages bytecode in its build environment. Removing those files
-        # invalidates Gradle's up-to-date checks and reinstalls app requirements.
-        super().cleanup_app_content(app, remove_pyc=False)
-
-    def support_package_filename(self, support_revision):
-        """The query arguments to use in a support package query request."""
-        return (
-            f"Python-{self.python_version_tag}-Android-support.b{support_revision}.zip"
-        )
-
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Additional template context required by the output format.
-
-        :param app: The config object for the app
-        """
-        # Android requires an integer "version code". If a version code
-        # isn't explicitly provided, generate one from the version number.
-        # The build number will also be appended, if provided.
-        try:
-            version_code = app.version_code
-        except AttributeError:
-            v = ([*app.version.release, 0, 0])[:3]  # version triple
-            build = int(getattr(app, "build", "0"))
-            version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
-
-        # The default runtime libraries included in an app. The default value is the
-        # list that was hard-coded in the Briefcase 0.3.16 Android template, prior to
-        # the introduction of customizable system requirements for Android.
-        try:
-            dependencies = app.build_gradle_dependencies
-        except AttributeError:
-            self.tools.console.warning_banner(
-                "App does not define build_gradle_dependencies",
-                """
-                    The Android configuration for this app does not contain a
-                    `build_gradle_dependencies` definition. Briefcase will use a
-                    default value of:
-
-                        build_gradle_dependencies = [
-                            "androidx.appcompat:appcompat:1.0.2",
-                            "androidx.constraintlayout:constraintlayout:1.1.3",
-                            "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-                        ]
-
-                    You should add this definition to the Android configuration
-                    of your project's pyproject.toml file. See:
-
-                        https://briefcase.readthedocs.io/en/stable/reference/platforms/android/gradle.html#build-gradle-dependencies
-
-                    for more information.
-                """,
-            )
-            dependencies = [
-                "androidx.appcompat:appcompat:1.0.2",
-                "androidx.constraintlayout:constraintlayout:1.1.3",
-                "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
-            ]
-
-        min_os_version = min_api_level(app)
-
-        return {
-            "version_code": version_code,
-            "safe_formal_name": safe_formal_name(app.formal_name),
-            "build_gradle_dependencies": {"implementation": dependencies},
-            "ndk": {"abi_filters": getattr(app, "android_abis", None)},
-            "min_os_version": min_os_version,
-        }
 
     def permissions_context(
         self,
@@ -317,6 +252,9 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
         if x_permissions["photo_library"]:
             permissions["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"] = {}
 
+        if x_permissions["notifications"]:
+            permissions["android.permission.POST_NOTIFICATIONS"] = {}
+
         # Override any permission and entitlement definitions
         # with the platform-specific definitions
         permissions.update(app.permission)
@@ -326,6 +264,61 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
             "permissions": permissions,
             "features": features,
         }
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        # Android requires an integer "version code". If a version code
+        # isn't explicitly provided, generate one from the version number.
+        # The build number will also be appended, if provided.
+        try:
+            version_code = app.version_code
+        except AttributeError:
+            v = ([*app.version.release, 0, 0])[:3]  # version triple
+            build = int(getattr(app, "build", "0"))
+            version_code = f"{v[0]:d}{v[1]:02d}{v[2]:02d}{build:02d}".lstrip("0")
+
+        dependencies = getattr(app, "build_gradle_dependencies", [])
+
+        return {
+            "version_code": version_code,
+            "safe_formal_name": safe_formal_name(app.formal_name),
+            "build_gradle_dependencies": {"implementation": dependencies},
+            "ndk": {"abi_filters": getattr(app, "android_abis", None)},
+        }
+
+
+class GradleCreateCommand(GradleMixin, CreateCommand):
+    description = "Create and populate an Android Gradle project."
+
+    def install_app_resources(self, app: FinalizedAppConfig):
+        super().install_app_resources(app=app)
+
+        # Apps that use Firebase, such as for push messages, need the Firebase
+        # project's google-services.json file in the app module.
+        if google_services_json := getattr(app, "google_services_json", None):
+            source = self.base_path / google_services_json
+            if not source.is_file():
+                raise BriefcaseCommandError(
+                    f"Couldn't find Google services file {google_services_json}. It "
+                    "can be downloaded from the Firebase console page for your app."
+                )
+            self.tools.shutil.copyfile(
+                source, self.bundle_path(app) / "app/google-services.json"
+            )
+
+    def cleanup_app_content(self, app: FinalizedAppConfig):
+        # Chaquopy manages bytecode in its build environment. Removing those files
+        # invalidates Gradle's up-to-date checks and reinstalls app requirements.
+        super().cleanup_app_content(app, remove_pyc=False)
+
+    def support_package_filename(self, support_revision):
+        """The query arguments to use in a support package query request."""
+        return (
+            f"Python-{self.python_version_tag}-Android-support.b{support_revision}.zip"
+        )
 
 
 class GradleUpdateCommand(GradleCreateCommand, UpdateCommand):

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import tomli_w
 from packaging.version import Version
 
-from briefcase.config import EnvManagerT, FinalizedAppConfig
+from briefcase.config import DraftAppConfig, EnvManagerT, FinalizedAppConfig
 from briefcase.exceptions import BriefcaseCommandError, NotarizationInterrupted
 from briefcase.integrations.subprocess import (
     get_process_id_by_command,
@@ -95,6 +95,8 @@ class macOSMixin(_MixinBase):
     supported_env_managers: Collection[EnvManagerT] = {"venv", "uv", "conda"}
     # 0.3.20 introduced a framework-based support package.
     platform_target_version: str | None = "0.3.20"
+    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
+    min_macOS_version = "11.0"
 
     def bundle_package_path(self, app) -> Path:
         return self.binary_path(app)
@@ -123,6 +125,18 @@ class macOSMixin(_MixinBase):
                 )
 
         super().verify_tools()
+
+    def finalize_app_config(self, app: DraftAppConfig, **kwargs) -> FinalizedAppConfig:
+        """Finalize the application config."""
+        # Ensure that the app has a min_os_version
+        if not getattr(app, "min_os_version", None):
+            app.min_os_version = self.min_macOS_version
+
+        # Ensure that the min_os_version value is a string with exactly 1
+        # decimal point; 27 -> "27.0"; "15.1.2" -> "15.1"
+        app.min_os_version = ".".join([*str(app.min_os_version).split("."), "0"][:2])
+
+        return super().finalize_app_config(app, **kwargs)
 
     def verify_app(self, app: FinalizedAppConfig):
         super().verify_app(app)
@@ -202,9 +216,90 @@ Delete the {bundle_path} folder, move your project to location
 that is not synchronized with iCloud, and re-run `briefcase {self.command}`.""")
             raise BriefcaseCommandError("\n".join(msg))
 
+    def permissions_context(
+        self,
+        app: FinalizedAppConfig,
+        cross_platform: dict[str, str],
+    ):
+        """Additional template context for permissions.
+
+        :param app: The config object for the app
+        :param cross_platform: The dictionary of known cross-platform permission
+            definitions.
+        :returns: The template context describing permissions for the app.
+        """
+        # The info.plist entries for the app
+        info = {}
+
+        # Default entitlements for all macOS apps
+        entitlements = {
+            "com.apple.security.cs.allow-unsigned-executable-memory": True,
+            "com.apple.security.cs.disable-library-validation": True,
+        }
+
+        if cross_platform["bluetooth"]:
+            entitlements["com.apple.security.device.bluetooth"] = True
+            info["NSBluetoothAlwaysUsageDescription"] = cross_platform["bluetooth"]
+        if cross_platform["camera"]:
+            entitlements["com.apple.security.device.camera"] = True
+            info["NSCameraUsageDescription"] = cross_platform["camera"]
+        if cross_platform["microphone"]:
+            entitlements["com.apple.security.device.microphone"] = True
+            info["NSMicrophoneUsageDescription"] = cross_platform["microphone"]
+
+        if cross_platform["background_location"]:
+            info["NSLocationUsageDescription"] = cross_platform["background_location"]
+            entitlements["com.apple.security.personal-information.location"] = True
+        elif cross_platform["fine_location"]:
+            info["NSLocationUsageDescription"] = cross_platform["fine_location"]
+            entitlements["com.apple.security.personal-information.location"] = True
+        elif cross_platform["coarse_location"]:
+            info["NSLocationUsageDescription"] = cross_platform["coarse_location"]
+            entitlements["com.apple.security.personal-information.location"] = True
+
+        if cross_platform["photo_library"]:
+            info["NSPhotoLibraryUsageDescription"] = cross_platform["photo_library"]
+            entitlements["com.apple.security.personal-information.photo_library"] = True
+
+        # Override any info and entitlement definitions
+        # with the platform-specific definitions
+        info.update(getattr(app, "info", {}))
+        entitlements.update(getattr(app, "entitlement", {}))
+
+        return {
+            "info": info,
+            "entitlements": entitlements,
+        }
+
+    def output_format_template_context(self, app: FinalizedAppConfig):
+        """Additional template context required by the output format.
+
+        :param app: The config object for the app
+        """
+        # If the environment manager provides Python, it will be in `libPython3.X`
+        # format, rather than Python.XCframework format.
+        venv_class = self.tools.virtual_environment[app.env_manager]
+        return {
+            "use_framework": not venv_class.provides_python,
+        }
+
 
 class macOSCreateMixin(AppPackagesMergeMixin):
-    hidden_app_properties: Collection[str] = {"permission", "entitlement"}
+    def support_lib_path(self, app: FinalizedAppConfig) -> Path:
+        """The folder in the support package that contains the Python library.
+
+        This path is only valid for framework builds. Non-framework builds (i.e.,
+        apps that use ``env_manager = "conda"``) don't use a support package
+        downloaded by Briefcase, so the support package isn't verified for those
+        apps.
+
+        :param app: The config object for the app
+        """
+        return (
+            self.support_path(app)
+            / "Python.xcframework/macos-arm64_x86_64/Python.framework"
+            / "Versions/Current/lib"
+        )
 
     def generate_app_template(self, app: FinalizedAppConfig):
         """Create an application bundle.
@@ -229,18 +324,6 @@ class macOSCreateMixin(AppPackagesMergeMixin):
         # that a new folder has been created; however, if this occurs, it will be
         # picked up on the next run of any Briefcase command).
         self.verify_not_on_icloud(app, cleanup=True)
-
-    def output_format_template_context(self, app: FinalizedAppConfig):
-        """Additional template context required by the output format.
-
-        :param app: The config object for the app
-        """
-        # If the environment manager provides Python, it will be in `libPython3.X`
-        # format, rather than Python.XCframework format.
-        venv_class = self.tools.virtual_environment[app.env_manager]
-        return {
-            "use_framework": not venv_class.provides_python,
-        }
 
     def stub_binary_filename(
         self,
@@ -321,14 +404,10 @@ class macOSCreateMixin(AppPackagesMergeMixin):
                 support_min_version = versions.get("Min macOS version", "11.0")
 
         # Check that the app's definition is compatible with the support package
-        # If the app doesn't specify a minimum version, use the support package
-        # minimum version as a default.
-        macOS_min_version = getattr(app, "min_os_version", support_min_version)
-
-        if Version(macOS_min_version) < Version(support_min_version):
+        if Version(app.min_os_version) < Version(support_min_version):
             raise BriefcaseCommandError(
                 "Your macOS app specifies a minimum macOS version of "
-                f"{macOS_min_version}, but the support package only supports "
+                f"{app.min_os_version}, but the support package only supports "
                 f"{support_min_version}"
             )
 
@@ -349,13 +428,13 @@ class macOSCreateMixin(AppPackagesMergeMixin):
                 requires,
                 allow_editable=False,
                 require_binary=self.require_binary_installs,
-                min_os_version=macOS_min_version,
+                min_os_version=app.min_os_version,
                 extra_installer_args=app.requirement_installer_args,
                 install_path=host_app_packages_path,
                 install_hint=f"""
 
 This may be because an {self.tools.host_arch} wheel that is compatible with
-Python {self.python_version_tag} and a minimum macOS version of {macOS_min_version}
+Python {self.python_version_tag} and a minimum macOS version of {app.min_os_version}
 is not available.
 """,
             )
@@ -401,13 +480,13 @@ is not available.
                         ],
                         allow_editable=False,
                         require_binary=self.require_binary_installs,
-                        min_os_version=macOS_min_version,
+                        min_os_version=app.min_os_version,
                         extra_installer_args=app.requirement_installer_args,
                         install_path=other_app_packages_path,
                         install_hint=f"""
 
 This may be because an {other_arch} wheel that is compatible with
-Python {self.python_version_tag} and a minimum macOS version of {macOS_min_version}
+Python {self.python_version_tag} and a minimum macOS version of {app.min_os_version}
 is not available.
 
 You may need to build a non-universal app by setting:
@@ -444,61 +523,6 @@ in the macOS configuration section of your pyproject.toml.
             # Since we're not building a universal binary, we can strip any universal
             # libraries down to just the host architecture.
             self.thin_app_packages(app_packages_path, arch=self.tools.host_arch)
-
-    def permissions_context(
-        self,
-        app: FinalizedAppConfig,
-        cross_platform: dict[str, str],
-    ):
-        """Additional template context for permissions.
-
-        :param app: The config object for the app
-        :param cross_platform: The dictionary of known cross-platform permission
-            definitions.
-        :returns: The template context describing permissions for the app.
-        """
-        # The info.plist entries for the app
-        info = {}
-
-        # Default entitlements for all macOS apps
-        entitlements = {
-            "com.apple.security.cs.allow-unsigned-executable-memory": True,
-            "com.apple.security.cs.disable-library-validation": True,
-        }
-
-        if cross_platform["bluetooth"]:
-            entitlements["com.apple.security.device.bluetooth"] = True
-            info["NSBluetoothAlwaysUsageDescription"] = cross_platform["bluetooth"]
-        if cross_platform["camera"]:
-            entitlements["com.apple.security.device.camera"] = True
-            info["NSCameraUsageDescription"] = cross_platform["camera"]
-        if cross_platform["microphone"]:
-            entitlements["com.apple.security.device.microphone"] = True
-            info["NSMicrophoneUsageDescription"] = cross_platform["microphone"]
-
-        if cross_platform["background_location"]:
-            info["NSLocationUsageDescription"] = cross_platform["background_location"]
-            entitlements["com.apple.security.personal-information.location"] = True
-        elif cross_platform["fine_location"]:
-            info["NSLocationUsageDescription"] = cross_platform["fine_location"]
-            entitlements["com.apple.security.personal-information.location"] = True
-        elif cross_platform["coarse_location"]:
-            info["NSLocationUsageDescription"] = cross_platform["coarse_location"]
-            entitlements["com.apple.security.personal-information.location"] = True
-
-        if cross_platform["photo_library"]:
-            info["NSPhotoLibraryUsageDescription"] = cross_platform["photo_library"]
-            entitlements["com.apple.security.personal-information.photo_library"] = True
-
-        # Override any info and entitlement definitions
-        # with the platform-specific definitions
-        info.update(getattr(app, "info", {}))
-        entitlements.update(getattr(app, "entitlement", {}))
-
-        return {
-            "info": info,
-            "entitlements": entitlements,
-        }
 
 
 class macOSRunMixin(_MixinBase):

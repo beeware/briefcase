@@ -39,52 +39,52 @@ TEMPLATES = [
     (
         "https://github.com/beeware/briefcase-macOS-app-template.git",
         "src/briefcase/platforms/macOS/app.py",
-        "macOSAppCreateCommand.app_template_hash",
+        "macOSAppMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-macOS-Xcode-template.git",
         "src/briefcase/platforms/macOS/xcode.py",
-        "macOSXcodeCreateCommand.app_template_hash",
+        "macOSXcodeMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-windows-app-template.git",
         "src/briefcase/platforms/windows/app.py",
-        "WindowsAppCreateCommand.app_template_hash",
+        "WindowsAppMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-windows-VisualStudio-template.git",
         "src/briefcase/platforms/windows/visualstudio.py",
-        "WindowsVisualStudioCreateCommand.app_template_hash",
+        "WindowsVisualStudioMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-linux-appimage-template.git",
         "src/briefcase/platforms/linux/appimage.py",
-        "LinuxAppImageCreateCommand.app_template_hash",
+        "LinuxAppImagePassiveMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-linux-flatpak-template.git",
         "src/briefcase/platforms/linux/flatpak.py",
-        "LinuxFlatpakCreateCommand.app_template_hash",
+        "LinuxFlatpakMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-linux-system-template.git",
         "src/briefcase/platforms/linux/system.py",
-        "LinuxSystemCreateCommand.app_template_hash",
+        "LinuxSystemMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-android-gradle-template.git",
         "src/briefcase/platforms/android/gradle.py",
-        "GradleCreateCommand.app_template_hash",
+        "GradleMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-iOS-Xcode-template.git",
         "src/briefcase/platforms/iOS/xcode.py",
-        "iOSXcodeCreateCommand.app_template_hash",
+        "iOSXcodePassiveMixin.app_template_hash",
     ),
     (
         "https://github.com/beeware/briefcase-web-static-template.git",
         "src/briefcase/platforms/web/static.py",
-        "StaticWebCreateCommand.app_template_hash",
+        "StaticWebMixin.app_template_hash",
     ),
 ]
 
