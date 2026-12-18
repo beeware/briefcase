@@ -160,6 +160,56 @@ def test_prepare_target_input_disabled(run_command, first_app_config):
         run_command.prepare_target(first_app_config, udid=None, identity=None)
 
 
+@pytest.mark.parametrize(
+    ("udid", "expected"),
+    [
+        # "auto" uses the configured device
+        ("auto", "iPhone 15::iOS 17.0"),
+        # "auto" is case-insensitive.
+        ("Auto", "iPhone 15::iOS 17.0"),
+        # An explicit device overrides the configured device.
+        ("iPhone 11", "iPhone 11"),
+        # Without a device specified, the user is asked to select one.
+        (None, None),
+    ],
+)
+def test_prepare_target_configured_device(
+    run_command,
+    first_app_config,
+    udid,
+    expected,
+):
+    """The app's configured device is only used if the device is `"auto"`
+    (case-insensitive)."""
+    first_app_config.device = "iPhone 15::iOS 17.0"
+    simulator = iOSDevice(
+        "2D3503A3-6EB9-4B37-9B17-C7EFEF2FA32D",
+        "13.2",
+        "iPhone 11",
+        physical=False,
+    )
+    run_command.select_target_device = mock.MagicMock(return_value=simulator)
+
+    run_command.prepare_target(first_app_config, udid=udid, identity=None)
+
+    run_command.select_target_device.assert_called_once_with(expected)
+
+
+def test_prepare_target_auto_without_configured_device(run_command, first_app_config):
+    """If no device is configured, `"auto"` is used to select a device."""
+    simulator = iOSDevice(
+        "2D3503A3-6EB9-4B37-9B17-C7EFEF2FA32D",
+        "13.2",
+        "iPhone 11",
+        physical=False,
+    )
+    run_command.select_target_device = mock.MagicMock(return_value=simulator)
+
+    run_command.prepare_target(first_app_config, udid="auto", identity=None)
+
+    run_command.select_target_device.assert_called_once_with("auto")
+
+
 @pytest.mark.usefixtures("sleep_zero")
 @pytest.mark.parametrize(
     ("xcode_version", "sim_start_args"),

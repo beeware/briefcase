@@ -77,6 +77,7 @@
         - [package](reference/commands/package.md)
         - [publish](reference/commands/publish.md)
         - [upgrade](reference/commands/upgrade.md)
+        - [config](reference/commands/config.md)
     - [Platform support](reference/platforms/index.md)
         - [macOS](reference/platforms/macOS/index.md)
             - [.app bundle](reference/platforms/macOS/app.md)

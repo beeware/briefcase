@@ -12,6 +12,7 @@ Briefcase has a number of sub-commands:
 * [`package`](./package.md) - Package an application for distribution
 * [`publish`](./publish.md) - Publish an application into a distribution channel
 * [`upgrade`](./upgrade.md) - Upgrade the tools managed by Briefcase
+* [`config`](./config.md) - Configure per-project or global user settings
 
 ## Common options
 
