@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -23,7 +24,29 @@ from briefcase.console import Console, LogLevel
 from briefcase.exceptions import CommandOutputParseError, ParseError
 from briefcase.integrations.base import Tool, ToolCache
 
-SubprocessArgT = str | Path
+
+@dataclass(frozen=True)
+class SensitiveArg:
+    """A subprocess argument that contains a secret.
+
+    The subprocess receives the full argument, but the secret is redacted from the log,
+    and from any traceback that includes the argument.
+
+    :param secret: The part of the argument that must be redacted.
+    :param prefix: The text before the secret, such as the name of an option.
+    """
+
+    secret: str
+    prefix: str = ""
+
+    def __str__(self):
+        return f"{self.prefix}{self.secret}"
+
+    def __repr__(self):
+        return f"{self.prefix}********************"
+
+
+SubprocessArgT = str | Path | SensitiveArg
 SubprocessArgsT = Sequence[SubprocessArgT]
 JsonT = Mapping[str, "JsonT"] | Sequence["JsonT"] | str | int | float | bool | None
 ParserOutputT = TypeVar("ParserOutputT")
@@ -851,7 +874,10 @@ class Subprocess(Tool):
 
         handler()
         handler("Running Command:")
-        handler(f"    {' '.join(shlex.quote(str(arg)) for arg in args)}")
+        safe_args = [
+            repr(arg) if isinstance(arg, SensitiveArg) else str(arg) for arg in args
+        ]
+        handler(f"    {shlex.join(safe_args)}")
 
     def _log_cwd(self, cwd: str | Path | None):
         """Log the working directory for the command being executed."""
