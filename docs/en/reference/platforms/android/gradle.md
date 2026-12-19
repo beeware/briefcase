@@ -56,6 +56,8 @@ When generating an Android project, Briefcase produces a Gradle project.
 
 Gradle requires an install of a Java 17 JDK and the Android SDK.
 
+Briefcase uses [xbuild](https://github.com/beeware/xbuild) to create an isolated cross-platform environment for each Android ABI, downloading the target Python distribution when needed. Use the latest maintenance release of your Python version; early Python 3.13 releases cannot install packages in an Android cross environment.
+
 ### Java JDK
 
 If you have an existing install of a Java 17 JDK, it will be used by Briefcase if the `JAVA_HOME` environment variable is set. On macOS, if `JAVA_HOME` is not set, Briefcase will use the `/usr/libexec/java_home` tool to find an existing JDK install.
@@ -197,7 +199,7 @@ The following options can be added to the `tool.briefcase.app.<appname>.android`
 
 ### `android_abis`
 
-A list of strings that explicitly specifies the Android ABIs (platforms) the app will support. This controls the `abiFilters` parameter in the `ndk` block of the Android app's `defaultConfig` in `build.gradle`(depending on the project template). If not specified, the NDK block will be omitted, falling back to the default ABIs supported by Briefcase (currently `arm64v8a` and `x86_64`, with `armeabi-v7a` also included on Python 3.11 and earlier).
+A list of strings that explicitly specifies the Android ABIs (platforms) the app will support. The supported ABIs are `arm64-v8a` and `x86_64`, plus the 32-bit `armeabi-v7a` on Python 3.11; all the supported ABIs are included by default. The 32-bit `x86` ABI is not supported. Briefcase installs Python dependencies for each selected ABI and sets the corresponding `abiFilters` in the Android app's `build.gradle` file. Regenerate the project with `briefcase create android` after changing this setting so Gradle uses the updated ABI filters.
 
 For example, specifying:
 
@@ -382,11 +384,44 @@ This is done to ensure that an app is not prevented from installing if the devic
 feature."android.hardware.location.gps" = True
 ```
 
+## Inserts
+
+A package can add content to specific locations (called "slots") in the generated Android project. For example, a GUI toolkit can use an insert to declare a permission or a broadcast receiver that it needs in every app that uses it.
+
+When Briefcase installs an app's requirements (when running `briefcase create`, or `briefcase update -r`), it reads the inserts from each installed package and writes them into the matching slots.
+
+The Android template provides the following slots in `app/src/main/AndroidManifest.xml`:
+
+* `manifest`: Content inside the `<manifest>` element, before `<application>`, such as `<uses-permission>` declarations.
+* `application`: Content inside the `<application>` element, such as `<receiver>` or `<service>` declarations.
+
+To provide an insert, a package includes a file in its `deploy/inserts/` directory. The file's name is the path of the target file (relative to the root of the Gradle project), a tilde (`~`), and the name of the slot:
+
+```text
+<package>/deploy/inserts/<path-to-target-file>~<slot-name>
+```
+
+For example, a package named `mypackage` could declare a broadcast receiver by including a file named `mypackage/deploy/inserts/app/src/main/AndroidManifest.xml~application`, containing:
+
+```xml
+<receiver
+    android:name="org.beeware.android.MyReceiver"
+    android:exported="false" />
+```
+
+A package can also add whole files to the project, such as Java source files. Briefcase copies each file in a package's `deploy/files/` directory into the Gradle project, at the same path relative to the root of the project. If the template already has a file at that path, the package's file replaces it. For example, Briefcase copies `mypackage/deploy/files/app/src/main/java/org/beeware/android/MyReceiver.java` to `app/src/main/java/org/beeware/android/MyReceiver.java`.
+
+When Briefcase reinstalls an app's requirements, it first removes the inserts and files that the previously installed packages provided, so that content from a package you have removed doesn't stay in the project.
+
 ## Platform quirks
 
 ### Availability of third-party packages  { #android-third-party-packages }
 
 Briefcase is able to use third-party packages in Android apps. As long as the package is available on PyPI, or you can provide a wheel file for the package, it can be added to the [`requires`][] declaration in your `pyproject.toml` file and used by your app at runtime.
+
+Briefcase installs these packages during `briefcase create android` and `briefcase update android -r`. Dependencies are resolved separately for each ABI, using Android environment markers and compatible wheel tags. The cross environment reports `sys_platform == "android"` on all supported Python versions. The installed packages are stored in `app/app_packages` inside the generated Gradle project, with shared files in `common` and ABI-specific files in separate directories. Chaquopy packages these directories without running pip. Additional [`requirement_installer_args`][] are passed to Briefcase's installer for each ABI.
+
+Projects generated with the older requirements-file template must be regenerated with `briefcase create android` before they can use this dependency installation workflow.
 
 If the package is pure Python (i.e., it does not contain a binary library), that's all you need to do. To check whether a package is pure Python, look at the PyPI downloads page for the project; if the wheels provided are have a `-py3-none-any.whl` suffix, then they are pure Python wheels. If the wheels have version and platform-specific extensions (e.g., `-cp311-cp311-macosx_11_0_universal2.whl`), then the wheel contains a binary component.
 
