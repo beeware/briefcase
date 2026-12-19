@@ -636,7 +636,21 @@ def test_permissions_context(create_command, first_app, permissions, info, conte
     # Extract the cross-platform permissions
     x_permissions = create_command._x_permissions(first_app)
     # Check that the final platform permissions are rendered as expected.
-    assert context == create_command.permissions_context(first_app, x_permissions)
+    assert create_command.permissions_context(first_app, x_permissions) == {
+        **context,
+        "entitlements": {},
+    }
+
+
+def test_entitlements_context(create_command, first_app):
+    """Platform-specific entitlements can be added to the context."""
+    first_app.permission = {}
+    first_app.entitlement = {"aps-environment": "development"}
+    x_permissions = create_command._x_permissions(first_app)
+
+    context = create_command.permissions_context(first_app, x_permissions)
+
+    assert context["entitlements"] == {"aps-environment": "development"}
 
 
 def test_support_lib_path(create_command, first_app, tmp_path):

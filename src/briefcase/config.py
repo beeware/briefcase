@@ -475,6 +475,7 @@ class AppConfig(BaseConfig):
     app_name: str
     version: Version
     bundle: str
+    explicit_bundle_identifier: str | None
     description: str
     sources: list[str] | None
     formal_name: str
@@ -541,8 +542,12 @@ class AppConfig(BaseConfig):
     def bundle_identifier(self):
         """The bundle identifier for the app.
 
-        This is derived from the bundle and the bundle name, joined by a `.`.
+        If the app sets `bundle_identifier` explicitly, that value is used.
+        Otherwise, this is derived from the bundle and the bundle name, joined by a
+        `.`.
         """
+        if self.explicit_bundle_identifier:
+            return self.explicit_bundle_identifier
         return f"{self.bundle}.{self.bundle_name}"
 
     @property
@@ -634,6 +639,7 @@ class DraftAppConfig(AppConfig):
         external_package_executable_path: str | None = None,
         install_launcher: bool | None = None,
         env_manager: EnvManagerT | None = None,
+        bundle_identifier: str | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -641,6 +647,7 @@ class DraftAppConfig(AppConfig):
         self.app_name = app_name
         self.version = version
         self.bundle = bundle.lower()
+        self.explicit_bundle_identifier = bundle_identifier
         # Description can only be a single line. Ignore everything else.
         self.description = description.split("\n")[0]
         self.sources = sources
@@ -681,7 +688,7 @@ class DraftAppConfig(AppConfig):
                 f"{self.app_name!r} is not a valid app name.\n\n{APP_NAME_SPEC}"
             )
 
-        if not is_valid_bundle_identifier(self.bundle_identifier):
+        if not is_valid_bundle_identifier(f"{self.bundle}.{self.bundle_name}"):
             raise BriefcaseConfigError(
                 f"{self.bundle!r} is not a valid bundle identifier.\n"
                 "\n"
@@ -690,6 +697,17 @@ class DraftAppConfig(AppConfig):
                 "contain at least 2 dot-separated sections; each section may "
                 "only include letters, numbers, and hyphens; and each section "
                 "may not contain any reserved words (like 'switch', or 'while')."
+            )
+
+        if bundle_identifier is not None and not is_valid_bundle_identifier(
+            bundle_identifier
+        ):
+            raise BriefcaseConfigError(
+                f"{bundle_identifier!r} is not a valid bundle identifier.\n"
+                "\n"
+                "The bundle identifier should be a reversed domain name. It must "
+                "contain at least 2 dot-separated sections, and each section may "
+                "only include letters, numbers, and hyphens."
             )
 
         for doc_type_id, doc_type in self.document_types.items():

@@ -441,6 +441,40 @@ def test_bundle_identifier(app_name, bundle_name):
     assert config.bundle_identifier == f"{bundle}.{bundle_name}"
 
 
+def test_explicit_bundle_identifier():
+    """An explicit bundle identifier replaces the derived one."""
+    config = DraftAppConfig(
+        app_name="my-app",
+        version="1.2.3",
+        bundle="com.example",
+        description="A simple app",
+        sources=["src/my_app"],
+        license="MIT",
+        license_files=["LICENSE"],
+        bundle_identifier="org.pycon.us",
+    )
+
+    assert config.bundle_identifier == "org.pycon.us"
+
+
+def test_invalid_explicit_bundle_identifier():
+    """An explicit bundle identifier must be a valid bundle identifier."""
+    with pytest.raises(
+        BriefcaseConfigError,
+        match=r"'not a bundle!' is not a valid bundle identifier\.",
+    ):
+        DraftAppConfig(
+            app_name="my-app",
+            version="1.2.3",
+            bundle="com.example",
+            description="A simple app",
+            sources=["src/my_app"],
+            license="MIT",
+            license_files=["LICENSE"],
+            bundle_identifier="not a bundle!",
+        )
+
+
 @pytest.mark.parametrize(
     "sources",
     [

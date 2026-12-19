@@ -176,7 +176,7 @@ linuxdeploy_plugins = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.gnome.Platform"
-flatpak_runtime_version = "48"
+flatpak_runtime_version = "51"
 flatpak_sdk = "org.gnome.Sdk"
 """,
         "pyproject_table_windows": """\
@@ -307,7 +307,7 @@ system_runtime_requires = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.freedesktop.Platform"
-flatpak_runtime_version = "25.08"
+flatpak_runtime_version = "26.08"
 flatpak_sdk = "org.freedesktop.Sdk"
 """,
         "pyproject_table_windows": """\
@@ -458,7 +458,7 @@ linuxdeploy_plugins = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.kde.Platform"
-flatpak_runtime_version = "6.9"
+flatpak_runtime_version = "6.11"
 flatpak_sdk = "org.kde.Sdk"
 
 # PySide6.QtWebEngineWidgets requires Kerberos libraries that are not included
@@ -576,7 +576,7 @@ system_runtime_requires = [
 """,
         "pyproject_table_linux_flatpak": """\
 flatpak_runtime = "org.freedesktop.Platform"
-flatpak_runtime_version = "25.08"
+flatpak_runtime_version = "26.08"
 flatpak_sdk = "org.freedesktop.Sdk"
 """,
         "pyproject_table_windows": """\

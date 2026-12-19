@@ -124,6 +124,21 @@ class GradleMixin(_MixinBase):
                 )
         return list(dict.fromkeys(abis))
 
+    def application_id(self, app: DraftAppConfig | FinalizedAppConfig) -> str:
+        """The Android application ID for the app.
+
+        This is the ID that identifies the app on a device and in the Play Store. If
+        the app sets `bundle_identifier` explicitly, that value is used. Otherwise, it
+        is derived from `package_name` and `module_name`, the same as the app's Java
+        package name.
+
+        :param app: The config object for the app
+        :returns: The Android application ID.
+        """
+        if app.explicit_bundle_identifier:
+            return app.explicit_bundle_identifier
+        return f"{app.package_name}.{app.module_name}"
+
     def binary_path(self, app):
         return (
             self.bundle_path(app)
@@ -306,6 +321,7 @@ class GradleMixin(_MixinBase):
         dependencies = getattr(app, "build_gradle_dependencies", [])
 
         return {
+            "application_id": self.application_id(app),
             "version_code": version_code,
             "safe_formal_name": safe_formal_name(app.formal_name),
             "build_gradle_dependencies": {"implementation": dependencies},
@@ -315,6 +331,22 @@ class GradleMixin(_MixinBase):
 
 class GradleCreateCommand(GradleMixin, CreateCommand):
     description = "Create and populate an Android Gradle project."
+
+    def install_app_resources(self, app: FinalizedAppConfig):
+        super().install_app_resources(app=app)
+
+        # Apps that use Firebase, such as for push messages, need the Firebase
+        # project's google-services.json file in the app module.
+        if google_services_json := getattr(app, "google_services_json", None):
+            source = self.base_path / google_services_json
+            if not source.is_file():
+                raise BriefcaseCommandError(
+                    f"Couldn't find Google services file {google_services_json}. It "
+                    "can be downloaded from the Firebase console page for your app."
+                )
+            self.tools.shutil.copyfile(
+                source, self.bundle_path(app) / "app/google-services.json"
+            )
 
     def cleanup_app_content(self, app: FinalizedAppConfig):
         # Chaquopy manages bytecode in its build environment. Removing those files
@@ -689,9 +721,8 @@ class GradleRunCommand(GradleMixin, RunCommand):
             # Create an ADB wrapper for the selected device
             adb = self.tools.android_sdk.adb(device=device)
 
-            # Compute Android package name. The Android template uses
-            # `package_name` and `module_name`, so we use those here as well.
-            package = f"{app.package_name}.{app.module_name}"
+            # The app is installed and started using its Android application ID.
+            package = self.application_id(app)
 
             # We force-stop the app to ensure the activity launches freshly.
             self.console.info("Installing app...", prefix=app.app_name)
