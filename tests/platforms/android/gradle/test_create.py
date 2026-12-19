@@ -12,6 +12,8 @@ from briefcase.exceptions import (
 from briefcase.integrations.subprocess import Subprocess
 from briefcase.platforms.android.gradle import GradleCreateCommand
 
+from ....utils import create_file
+
 
 @pytest.fixture
 def create_command(dummy_console, tmp_path, first_app_config):
@@ -190,6 +192,27 @@ def test_install_android_requirements(create_command, first_app_generated, tmp_p
         assert "https://chaquo.com/pypi-13.1/" in command
         assert f"android_24_{abi.replace('-', '_')}" in command
     assert (packages_path / "common").is_dir()
+
+
+@pytest.mark.parametrize(
+    ("bundle_identifier", "application_id"),
+    [
+        # By default, the application ID is the package name and module name.
+        (None, "com.example.first_app"),
+        # An explicit bundle identifier replaces it.
+        ("org.pycon.us", "org.pycon.us"),
+    ],
+)
+def test_application_id(
+    create_command,
+    first_app_config,
+    bundle_identifier,
+    application_id,
+):
+    """Create adds the Android application ID to the template context."""
+    first_app_config.explicit_bundle_identifier = bundle_identifier
+    context = create_command.output_format_template_context(first_app_config)
+    assert context["application_id"] == application_id
 
 
 @pytest.mark.parametrize(
@@ -681,3 +704,29 @@ def test_permissions_context(create_command, first_app, permissions, features, c
     x_permissions = create_command._x_permissions(first_app)
     # Check that the final platform permissions are rendered as expected.
     assert context == create_command.permissions_context(first_app, x_permissions)
+
+
+def test_google_services_json(create_command, first_app_generated, tmp_path):
+    """If the app defines a Google services file, it's copied into the app module."""
+    bundle_path = tmp_path / "base_path/build/first-app/android/gradle"
+    create_command.install_app_resources(first_app_generated)
+    assert not (bundle_path / "app/google-services.json").exists()
+
+    first_app_generated.google_services_json = "config/google-services.json"
+    create_file(tmp_path / "base_path/config/google-services.json", "{}")
+    create_command.install_app_resources(first_app_generated)
+
+    assert (bundle_path / "app/google-services.json").read_text(
+        encoding="utf-8"
+    ) == "{}"
+
+
+def test_missing_google_services_json(create_command, first_app_generated):
+    """If the app's Google services file doesn't exist, an error is raised."""
+    first_app_generated.google_services_json = "config/nonexistent.json"
+
+    with pytest.raises(
+        BriefcaseCommandError,
+        match=r"Couldn't find Google services file config/nonexistent.json",
+    ):
+        create_command.install_app_resources(first_app_generated)

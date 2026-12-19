@@ -171,6 +171,20 @@ A Boolean describing whether the bundled application should allow the use of Pyt
 
 A build identifier. An integer, used in addition to the version specifier, to identify a specific compiled version of an application.
 
+#### `bundle_identifier`
+
+An application identifier to use in place of the one Briefcase builds from [`bundle`][] and the app name. This is most useful in a platform section, when an app's existing app store listings use a different identifier on each platform:
+
+```toml
+[tool.briefcase.app.myapp.iOS]
+bundle_identifier = "com.example.myapp.ios"
+
+[tool.briefcase.app.myapp.android]
+bundle_identifier = "com.example.myapp"
+```
+
+On Android, this sets the application ID that identifies the app on a device and in the Play Store. The app's Java package name still comes from [`bundle`][] and the app name.
+
 #### `cleanup_paths`
 
 A list of strings describing paths that will be *removed* from the project after the installation of the support package and app code. The paths provided will be interpreted relative to the platform-specific build folder generated for the app (e.g., the `build/my-app/macOS/app` folder in the case of a macOS app).
