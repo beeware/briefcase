@@ -691,7 +691,7 @@ class GradlePackageCommand(GradleMixin, PackageCommand):
             "--keystore-password",
             help=(
                 "The password for the keystore "
-                "(defaults to the value of BRIEFCASE_KEYSTORE_PASSWORD)"
+                "(defaults to the environment variable BRIEFCASE_KEYSTORE_PASSWORD)"
             ),
             required=False,
         )
@@ -731,7 +731,7 @@ class GradlePackageCommand(GradleMixin, PackageCommand):
         :param key_password: The key password (defaults to keystore_password)
         """
         self.console.info(
-            "Building Android App Bundle and APK in release mode...",
+            "Packaging Android app...",
             prefix=app.app_name,
         )
 
