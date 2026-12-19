@@ -27,7 +27,7 @@ from briefcase.debuggers.base import (
 )
 from briefcase.exceptions import BriefcaseCommandError, BriefcaseConfigError
 from briefcase.integrations.android_sdk import ADB, AndroidSDK
-from briefcase.integrations.subprocess import SubprocessArgT
+from briefcase.integrations.subprocess import SensitiveArg, SubprocessArgT
 from briefcase.integrations.virtual_environment import VirtualEnvironment
 
 if TYPE_CHECKING:
@@ -871,34 +871,150 @@ class GradleRunCommand(GradleMixin, RunCommand):
 class GradlePackageCommand(GradleMixin, PackageCommand):
     description = "Create a release artefact from an Android Gradle project."
 
-    def package_app(self, app: FinalizedAppConfig, **kwargs):
+    def add_signing_options(self, parser):
+        # --adhoc-sign and --keystore are mutually exclusive
+        signing_group = parser.add_mutually_exclusive_group()
+        signing_group.add_argument(
+            "--adhoc-sign",
+            help="Create an unsigned release artefact",
+            action="store_true",
+        )
+        signing_group.add_argument(
+            "--keystore",
+            help="The path to the keystore file to use for signing",
+            required=False,
+        )
+        parser.add_argument(
+            "--keystore-password",
+            help=(
+                "The password for the keystore "
+                "(defaults to the environment variable BRIEFCASE_KEYSTORE_PASSWORD)"
+            ),
+            required=False,
+        )
+        parser.add_argument(
+            "--key-alias",
+            help="The alias of the signing key in the keystore",
+            required=False,
+        )
+        parser.add_argument(
+            "--key-password",
+            help=(
+                "The password for the signing key "
+                "(defaults to the keystore password if not specified)"
+            ),
+            required=False,
+        )
+
+    def package_app(
+        self,
+        app: FinalizedAppConfig,
+        adhoc_sign: bool = False,
+        keystore: str | None = None,
+        keystore_password: str | None = None,
+        key_alias: str | None = None,
+        key_password: str | None = None,
+        **kwargs,
+    ):
         """Package the app for distribution.
 
         This involves building the release app bundle.
 
         :param app: The application to build
+        :param adhoc_sign: If True, produce an unsigned artefact
+        :param keystore: Path to a keystore file
+        :param keystore_password: The keystore password
+        :param key_alias: The alias of the signing key in the keystore
+        :param key_password: The key password (defaults to keystore_password)
         """
         self.console.info(
-            "Building Android App Bundle and APK in release mode...",
+            "Packaging Android app...",
             prefix=app.app_name,
         )
-        with self.console.wait_bar("Bundling..."):
-            build_type, build_artefact_path = {
-                "aab": ("bundleRelease", "bundle/release/app-release.aab"),
-                "apk": ("assembleRelease", "apk/release/app-release-unsigned.apk"),
-                "debug-apk": ("assembleDebug", "apk/debug/app-debug.apk"),
-            }[app.packaging_format]
 
+        has_signing_options = any(
+            option is not None
+            for option in [keystore, keystore_password, key_alias, key_password]
+        )
+        extra_gradle = getattr(app, "build_gradle_extra_content", "") or ""
+
+        signing_config = None
+        if "signingConfig" in extra_gradle:
+            if has_signing_options:
+                raise BriefcaseCommandError(
+                    "Cannot use signing options when build_gradle_extra_content "
+                    "already configures signing.\n\n"
+                    "Remove the signingConfig block from build_gradle_extra_content "
+                    "and use command-line options instead, or remove the signing "
+                    "options to let the existing Gradle signing configuration be used."
+                )
+            if not adhoc_sign:
+                self.console.warning("""
+Signing is configured via build_gradle_extra_content in pyproject.toml.
+Briefcase will use that signing configuration.
+
+For better security, consider removing the signing block from
+build_gradle_extra_content and using briefcase's built-in signing instead:
+
+    $ briefcase package android --keystore /path/to/keystore.p12
+
+""")
+        elif not adhoc_sign and (
+            # By default, a debug APK is signed with the Android SDK's debug key.
+            app.packaging_format != "debug-apk" or has_signing_options
+        ):
+            signing_config = self.tools.android_sdk.signing.select_keystore(
+                app,
+                keystore=keystore,
+                keystore_password=keystore_password,
+                key_alias=key_alias,
+                key_password=key_password,
+            )
+
+        build_type, build_artefact_path = {
+            "aab": ("bundleRelease", "bundle/release/app-release.aab"),
+            "apk": ("assembleRelease", "apk/release/app-release.apk"),
+            "debug-apk": ("assembleDebug", "apk/debug/app-debug.apk"),
+        }[app.packaging_format]
+
+        gradle_args: list[SubprocessArgT] = [build_type]
+        if signing_config:
+            # These properties are how Android Studio passes signing settings to Gradle.
+            # They aren't documented, but they have been stable for a long time. See
+            # https://cs.android.com/android-studio/platform/tools/base/+/mirror-goog-studio-main:build-system/builder-model/src/main/java/com/android/builder/model/InjectedProperties.kt?q=%22android.injected.signing.store.file%22
+            prefix = "-Pandroid.injected.signing"
+            gradle_args += [
+                f"{prefix}.store.file={signing_config.keystore}",
+                SensitiveArg(
+                    signing_config.keystore_password,
+                    prefix=f"{prefix}.store.password=",
+                ),
+                f"{prefix}.key.alias={signing_config.key_alias}",
+                SensitiveArg(
+                    signing_config.key_password,
+                    prefix=f"{prefix}.key.password=",
+                ),
+            ]
+
+        with self.console.wait_bar("Bundling..."):
             try:
-                self.run_gradle(app, [build_type])
+                self.run_gradle(app, gradle_args)
             except subprocess.CalledProcessError as e:
                 raise BriefcaseCommandError("Error while building project.") from e
 
-        # Move artefact to final location.
-        self.tools.shutil.move(
-            self.bundle_path(app) / "app/build/outputs" / build_artefact_path,
-            self.distribution_path(app),
+        artefact_path = (
+            self.bundle_path(app) / "app/build/outputs" / build_artefact_path
         )
+        if (
+            app.packaging_format == "apk"
+            and not signing_config
+            and not artefact_path.exists()
+        ):
+            # Gradle uses a different filename for an APK that it didn't sign.
+            artefact_path = artefact_path.with_name("app-release-unsigned.apk")
+
+        # Move artefact to final location.
+        self.tools.shutil.move(artefact_path, self.distribution_path(app))
 
 
 class GradlePublishCommand(GradleMixin, PublishCommand):
