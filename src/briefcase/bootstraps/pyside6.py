@@ -139,7 +139,7 @@ linuxdeploy_plugins = [
     def pyproject_table_linux_flatpak(self):
         return """\
 flatpak_runtime = "org.kde.Platform"
-flatpak_runtime_version = "6.9"
+flatpak_runtime_version = "6.11"
 flatpak_sdk = "org.kde.Sdk"
 
 # PySide6.QtWebEngineWidgets requires Kerberos libraries that are not included
