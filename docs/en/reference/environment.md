@@ -32,6 +32,10 @@ Both macOS and Windows provide mechanisms for running x86_64 binaries on ARM64 h
 
 However, it is possible to disable this check by setting the `BRIEFCASE_ALLOW_EMULATION` environment variable. This will cause Briefcase to output a warning if it appears that Python is running in emulation mode, but it will allow Briefcase commands to run.
 
+### `BRIEFCASE_KEYSTORE_PASSWORD` { #briefcase-keystore-password }
+
+The password of the keystore that is used to [sign Android apps][android-package]. Unlike the `--keystore-password` option, the value of this variable won't be included in Briefcase's log files. This makes it suitable for use in a CI environment, where it can be set from a stored secret.
+
 ### HTTP downloads
 
 Briefcase honors the following environment variables when downloading tools, support packages, and other resources:

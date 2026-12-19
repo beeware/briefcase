@@ -33,7 +33,9 @@ def test_call_returns_user_input_when_enabled(console):
 
     assert actual_value == value
     console._console_impl.input.assert_called_once_with(
-        default_rich_prompt(prompt), markup=True
+        default_rich_prompt(prompt),
+        markup=True,
+        password=False,
     )
 
 
@@ -47,7 +49,25 @@ def test_call_returns_user_input_when_enabled_with_markup_prompt(console):
     actual_value = console.input(prompt=prompt, markup=True)
 
     assert actual_value == value
-    console._console_impl.input.assert_called_once_with(prompt, markup=True)
+    console._console_impl.input.assert_called_once_with(
+        prompt,
+        markup=True,
+        password=False,
+    )
+
+
+def test_password_not_logged(console):
+    """A password is returned to the caller, but isn't echoed or logged."""
+    console._console_impl.input.return_value = "s3cr3t"
+
+    assert console.text_question("Password", "Enter it.", password=True) == "s3cr3t"
+
+    console._console_impl.input.assert_called_once_with(
+        default_rich_prompt("Password: "),
+        markup=True,
+        password=True,
+    )
+    assert "s3cr3t" not in console.export_log()
 
 
 def test_call_raise_exception_when_disabled(disabled_console):

@@ -192,6 +192,10 @@ class PackageCommand(BaseCommand):
             choices=self.packaging_formats,
         )
 
+        self.add_signing_options(parser)
+
+    def add_signing_options(self, parser):
+        """Add the options that control how the app is signed."""
         # --adhoc-sign and --identity are mutually exclusive
         signing_group = parser.add_mutually_exclusive_group()
         signing_group.add_argument(
