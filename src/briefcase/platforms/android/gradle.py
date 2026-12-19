@@ -101,6 +101,21 @@ class GradleMixin(_MixinBase):
     def project_path(self, app):
         return self.bundle_path(app)
 
+    def application_id(self, app: DraftAppConfig | FinalizedAppConfig) -> str:
+        """The Android application ID for the app.
+
+        This is the ID that identifies the app on a device and in the Play Store. If
+        the app sets `bundle_identifier` explicitly, that value is used. Otherwise, it
+        is derived from `package_name` and `module_name`, the same as the app's Java
+        package name.
+
+        :param app: The config object for the app
+        :returns: The Android application ID.
+        """
+        if app.explicit_bundle_identifier:
+            return app.explicit_bundle_identifier
+        return f"{app.package_name}.{app.module_name}"
+
     def binary_path(self, app):
         return (
             self.bundle_path(app)
@@ -283,6 +298,7 @@ class GradleMixin(_MixinBase):
         dependencies = getattr(app, "build_gradle_dependencies", [])
 
         return {
+            "application_id": self.application_id(app),
             "version_code": version_code,
             "safe_formal_name": safe_formal_name(app.formal_name),
             "build_gradle_dependencies": {"implementation": dependencies},
@@ -553,9 +569,8 @@ class GradleRunCommand(GradleMixin, RunCommand):
             # Create an ADB wrapper for the selected device
             adb = self.tools.android_sdk.adb(device=device)
 
-            # Compute Android package name. The Android template uses
-            # `package_name` and `module_name`, so we use those here as well.
-            package = f"{app.package_name}.{app.module_name}"
+            # The app is installed and started using its Android application ID.
+            package = self.application_id(app)
 
             # We force-stop the app to ensure the activity launches freshly.
             self.console.info("Installing app...", prefix=app.app_name)
