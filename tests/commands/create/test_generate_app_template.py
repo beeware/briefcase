@@ -23,6 +23,7 @@ def full_context():
         "formal_name": "My App",
         "bundle": "com.example",
         "bundle_identifier": "com.example.my-app",
+        "explicit_bundle_identifier": None,
         "version": "1.2.3",
         "description": "This is a simple app",
         "long_description": None,
