@@ -10,13 +10,15 @@ The Google Play Store makes frequent changes to the workflows and nomenclature a
 
 ## Build the app in release mode
 
-To build the app, you must start from the directory containing the <span class="title-ref">pyproject.toml</span> file. Use Briefcase to build a release bundle for your application:
+To build the app, you must start from the directory containing the <span class="title-ref">pyproject.toml</span> file. You also need to [create a code signing identity][code-signing-android], because the Google Play Store requires that your app is signed before it is uploaded.
+
+Use Briefcase to build a signed release bundle for your application, using the path and alias of your own key:
 
 /// tab | macOS
 
 ```console
-(venv) $ briefcase package android
-[hello-world] Building Android App Bundle and APK in release mode...
+(venv) $ briefcase package android --keystore /path/to/upload-key-helloworld.p12 --key-alias upload-key
+[hello-world] Packaging Android app...
 ...
 [hello-world] Packaged dist/Hello World-1.0.0.aab
 ```
@@ -26,8 +28,8 @@ To build the app, you must start from the directory containing the <span class="
 /// tab | Linux
 
 ```console
-(venv) $ briefcase package android
-[hello-world] Building Android App Bundle and APK in release mode...
+(venv) $ briefcase package android --keystore /path/to/upload-key-helloworld.p12 --key-alias upload-key
+[hello-world] Packaging Android app...
 ...
 [hello-world] Packaged dist/Hello World-1.0.0.aab
 ```
@@ -37,8 +39,8 @@ To build the app, you must start from the directory containing the <span class="
 /// tab | Windows
 
 ```doscon
-(venv) C:\...>briefcase package android
-[hello-world] Building Android App Bundle and APK in release mode...
+(venv) C:\...>briefcase package android --keystore C:\path\to\upload-key-helloworld.p12 --key-alias upload-key
+[hello-world] Packaging Android app...
 ...
 [hello-world] Packaged dist\Hello World-1.0.0.aab
 ```
@@ -52,128 +54,6 @@ This will result in an Android App Bundle file being generated. An [Android App 
 APK (Android Package) files can be directly installed on a device. AAB is a newer format that simplifies the process of uploading your app to the Play Store, allows Google to manage the signing process, and allows the APK that is installed on your end-user's device to be smaller.
 
 ///
-
-## Sign the Android App Bundle
-
-/// note | Note
-
-Before you sign the APK files, you need to [create a code signing identity][code-signing-android].
-
-///
-
-The Google Play Store requires that the Android App Bundle is signed before it is uploaded, using the Java jarsigner tool.
-
-In this example below, we assume your code signing identity is stored in **upload-key-helloworld.jks** under `.android` within your home folder. We also assume that the app's formal name is Hello World. You will need to change the path to the AAB file based on your app's formal name.
-
-/// tab | macOS
-
-```console
-$ ~/Library/Caches/org.beeware.briefcase/tools/java17/Contents/Home/bin/jarsigner -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore ~/.android/upload-key-helloworld.jks "dist/Hello World-1.0.0.aab" upload-key -storepass android
-   adding: META-INF/MANIFEST.MF
-   adding: META-INF/UPLOAD-K.SF
-   adding: META-INF/UPLOAD-K.RSA
-  signing: BundleConfig.pb
-  signing: BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb
-  signing: base/assets/python/app/README
-...
-  signing: base/manifest/AndroidManifest.xml
-  signing: base/assets.pb
-  signing: base/native.pb
-  signing: base/resources.pb
->>> Signer
-  X.509, CN=Upload Key
-  [trusted certificate]
-
-jar signed.
-
-Warning:
-The signer's certificate is self-signed.
-```
-
-///
-
-/// tab | Linux
-
-```console
-$ ~/.cache/briefcase/tools/java17/bin/jarsigner -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore ~/.android/upload-key-helloworld.jks "dist/Hello World-1.0.0.aab" upload-key -storepass android
-   adding: META-INF/MANIFEST.MF
-   adding: META-INF/UPLOAD-K.SF
-   adding: META-INF/UPLOAD-K.RSA
-  signing: BundleConfig.pb
-  signing: BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb
-  signing: base/assets/python/app/README
-...
-  signing: base/manifest/AndroidManifest.xml
-  signing: base/assets.pb
-  signing: base/native.pb
-  signing: base/resources.pb
->>> Signer
-  X.509, CN=Upload Key
-  [trusted certificate]
-
-jar signed.
-
-Warning:
-The signer's certificate is self-signed.
-```
-
-///
-
-/// tab | Windows (cmd)
-
-```doscon
-C:\...>%LOCALAPPDATA%\BeeWare\briefcase\Cache\tools\java\bin\jarsigner.exe -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore %HOMEPATH%\.android\upload-key-helloworld.jks "dist\Hello World-1.0.0.aab" upload-key -storepass android
-   adding: META-INF/MANIFEST.MF
-   adding: META-INF/UPLOAD-K.SF
-   adding: META-INF/UPLOAD-K.RSA
-  signing: BundleConfig.pb
-  signing: BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb
-  signing: base/assets/python/app/README
-...
-  signing: base/manifest/AndroidManifest.xml
-  signing: base/assets.pb
-  signing: base/native.pb
-  signing: base/resources.pb
->>> Signer
-  X.509, CN=Upload Key
-  [trusted certificate]
-
-jar signed.
-
-Warning:
-The signer's certificate is self-signed.
-```
-
-///
-
-/// tab | Windows (PowerShell)
-
-```pwsh-session
-PS C:\...> & "$env:LOCALAPPDATA\BeeWare\briefcase\Cache\tools\java\bin\jarsigner.exe" -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore "$env:HOMEPATH\.android\upload-key-helloworld.jks" "android\gradle\Hello World\app\build\outputs\bundle\release\app-release.aab" upload-key -storepass android
-   adding: META-INF/MANIFEST.MF
-   adding: META-INF/UPLOAD-K.SF
-   adding: META-INF/UPLOAD-K.RSA
-  signing: BundleConfig.pb
-  signing: BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb
-  signing: base/assets/python/app/README
-...
-  signing: base/manifest/AndroidManifest.xml
-  signing: base/assets.pb
-  signing: base/native.pb
-  signing: base/resources.pb
->>> Signer
-  X.509, CN=Upload Key
-  [trusted certificate]
-
-jar signed.
-
-Warning:
-The signer's certificate is self-signed.
-```
-
-///
-
-You can safely ignore the warning about the signer's certificate being self-signed. Google will manage the process of signing the app with a verified certificate when you upload your app for distribution.
 
 ## Add the app to the Google Play store
 
@@ -234,7 +114,7 @@ The Play Store also supports releasing your app for internal, alpha and beta tes
 
 ///
 
-In an earlier section of this tutorial, we used `briefcase publish` and `jarsigner` to create a signed Android App Bundle file. It is stored in the `dist` folder of your project. Upload this file to the Google Play console in the **App Bundles** section, fill out the **Release notes** section of the app, and click **Next**.
+In an earlier section of this tutorial, we used `briefcase package` to create a signed Android App Bundle file. It is stored in the `dist` folder of your project. Upload this file to the Google Play console in the **App Bundles** section, fill out the **Release notes** section of the app, and click **Next**.
 
 Google will then check that you've filled out all the necessary compliance details for your app; if there are any missing, you'll be prompted to complete those details.
 

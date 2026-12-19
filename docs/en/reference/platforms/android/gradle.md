@@ -135,7 +135,31 @@ Material 3 dark themes expect a lighter primary color than light themes do.
 
 The following options can be provided at the command line when producing Android projects:
 
-### run
+### package { #android-package }
+
+#### `--keystore <path>`
+
+The path to an existing keystore file to use for signing. This can be a PKCS12 format keystore (usually with a `.p12` extension), or a legacy JKS format keystore (usually with a `.jks` extension).
+
+#### `--keystore-password <password>`
+
+The password for the keystore. If not provided, the value of the [`BRIEFCASE_KEYSTORE_PASSWORD`][briefcase-keystore-password] environment variable will be used. The environment variable is the better choice, because a password provided on the command line will be included in Briefcase's log files.
+
+#### `--key-alias <alias>`
+
+The alias of the signing key within the keystore.
+
+#### `--key-password <password>`
+
+The password for the signing key itself, if it's different from the keystore password. This only applies to existing keystores; when Briefcase creates a new keystore, the key always has the same password as the keystore.
+
+If all the required signing options are provided, the artefact will be signed non-interactively. Otherwise, Briefcase will prompt for any missing details in an interactive session, or fail if input is disabled.
+
+#### `--adhoc-sign`
+
+Create an unsigned release artefact, skipping the signing step entirely. This is useful when the artefact will be signed by another tool.
+
+### run { #android-run }
 
 #### `-d [<device>]` / `--device [<device>]`
 
@@ -407,4 +431,22 @@ For advice on how to deal with this situation, see the [Chaquopy FAQ](https://ch
 
 ### Signing of `briefcase package` artefacts
 
-While it is possible to use <span class="title-ref">briefcase package android</span> to produce an APK or AAB file for distribution, the file is *not* usable as-is. It must be signed regardless of whether you're distributing your app through the Play Store, or via loading the APK directly. For details on how to manually sign your code, see the instructions on [signing an Android App Bundle][sign-the-android-app-bundle].
+Android requires that every app is signed, regardless of whether it's distributed through the Play Store, or by installing the APK directly. When building an AAB or a release APK, Briefcase will sign the artefact with a key from a keystore.
+
+If you don't specify a keystore, Briefcase will ask whether you want to create a new one, or use an existing one. To use an existing keystore without being prompted, set the [`BRIEFCASE_KEYSTORE_PASSWORD`][briefcase-keystore-password] environment variable, and provide the other details on the command line:
+
+```console
+$ briefcase package android --keystore /path/to/release-key.p12 --key-alias mykey
+```
+
+Keep your keystore and its password secure and backed up. If you lose either of them, you won't be able to publish updates to your app. See the [Android code signing guide][code-signing-android] for more details.
+
+To produce an *unsigned* artefact, use `--adhoc-sign`:
+
+```console
+$ briefcase package android --adhoc-sign
+```
+
+By default, debug APKs (produced with `-p debug-apk`) are signed with the [Android SDK debug key](https://developer.android.com/studio/publish/app-signing#debug-mode). To sign a debug APK with your own key, provide the signing options on the command line.
+
+If your project already configures signing with a `signingConfig` in [`build_gradle_extra_content`][], Briefcase will defer to that configuration, and display a warning suggesting that you use the `--keystore` option instead.
