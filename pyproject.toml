@@ -112,11 +112,11 @@ towncrier = [
 ]
 
 tox-uv = [
-    "tox-uv == 1.37.12",
+    "tox-uv == 1.39.0",
 ]
 
 ty = [
-    "ty == 1.2.0",
+    "ty == 1.4.0",
 ]
 
 dev = [
@@ -129,7 +129,7 @@ test = [
     "coverage[toml] == 7.18.0",
     "coverage-conditional-plugin == 0.9.0",
     "pytest == 9.2.0",
-    "pytest-xdist == 3.8.0",
+    "pytest-xdist == 3.9.0",
     {include-group = "setuptools-scm"},
 ]
 # Docs are always built on a specific Python version; see RTD and tox config files,

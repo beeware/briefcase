@@ -25,7 +25,7 @@ debugpy = ["debugpy>=1.8.17,<2.0.0"]
 test = [
     "coverage[toml] == 7.18.0",
     "pytest == 9.2.0",
-    "pytest-xdist == 3.8.0",
+    "pytest-xdist == 3.9.0",
 ]
 
 [tool.coverage.run]
