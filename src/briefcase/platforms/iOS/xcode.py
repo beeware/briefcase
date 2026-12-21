@@ -703,6 +703,18 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
             support_path=self.support_path(app),
         )
 
+    def install_app_requirements(
+        self,
+        app: FinalizedAppConfig,
+        venv: VirtualEnvironment,
+    ):
+        super().install_app_requirements(app, venv)
+        # Files are the same for devices and simulators, so only copy them once.
+        self.install_app_files(
+            app,
+            self.app_packages_path(app).parent / "app_packages.iphoneos",
+        )
+
     def _install_app_requirements(
         self,
         app: FinalizedAppConfig,
