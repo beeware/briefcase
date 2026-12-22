@@ -2116,10 +2116,11 @@ Activity class not found while starting app.
                 f"Unable to start {package}/{activity} on {self.device}"
             ) from e
 
-    def logcat(self, pid: str) -> subprocess.Popen:
+    def logcat(self, pid: str, filters: list[str] | None = None) -> subprocess.Popen:
         """Start following the adb log for the device.
 
         :param pid: The PID whose logs you want to display.
+        :param filters: Logcat filters. By default, silence noisy emulator messages.
         :returns: A Popen object for the logcat call
         """
         # As best as we can make out, adb logcat returns UTF-8 output.
@@ -2133,9 +2134,8 @@ Activity class not found while starting app.
                 "--format=tag",
                 "--pid",  # This option is available since API level 24.
                 pid,
+                *(filters or ["EGL_emulation:S"]),
             ]
-            # Filter out some noisy and useless tags.
-            + [f"{tag}:S" for tag in ["EGL_emulation"]]
             + (["--format=color"] if self.tools.console.is_color_enabled else []),
             env=self.tools.android_sdk.env,
             encoding="UTF-8",
