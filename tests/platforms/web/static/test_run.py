@@ -483,26 +483,55 @@ def test_run_autoselect_port(monkeypatch, run_command, first_app_built):
     mock_server_close.assert_called_once_with()
 
 
-def test_served_paths(monkeypatch, tmp_path):
-    """URLs are converted into paths in the project www folder."""
-    # Mock server creation
-    mock_server_init = mock.MagicMock(return_value=None)
-    monkeypatch.setattr(SimpleHTTPRequestHandler, "__init__", mock_server_init)
-
-    # Create a handler instance.
-    request = mock.MagicMock()
+@pytest.fixture
+def http_handler(monkeypatch, tmp_path):
+    # Don't actually handle a request; but allow the rest of the handler
+    # constructor to run, so the served directory is configured.
+    monkeypatch.setattr(
+        SimpleHTTPRequestHandler, "handle", mock.Mock(return_value=None)
+    )
     server = mock.MagicMock()
-    handler = HTTPHandler(request, ("localhost", 8080), server)
+    server.base_path = tmp_path / "base_path"
+    return HTTPHandler(mock.MagicMock(), ("localhost", 8080), server)
 
-    # We need some properties that are set on the handler instance
-    # by the superclass; force set them here for test purposes.
-    handler.server = server
-    handler.server.base_path = tmp_path / "base_path"
 
-    # Invoke this as a static method because we don't want to
-    # instantiate a full server just to verify that URL rewriting works.
-    assert handler.translate_path("/static/css/briefcase.css") == str(
-        tmp_path / "base_path/static/css/briefcase.css"
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        # Root of the project
+        ("/", "/"),
+        # A nested file
+        ("/static/css/briefcase.css", "/static/css/briefcase.css"),
+        # A nested directory
+        ("/static/css/", "/static/css/"),
+        # Percent-escaped characters are decoded
+        ("/static/my%20file.txt", "/static/my file.txt"),
+        # Query strings and fragments are ignored
+        ("/index.html?v=1#anchor", "/index.html"),
+    ],
+)
+def test_served_paths(http_handler, tmp_path, url, expected):
+    """URLs are converted into paths in the project www folder."""
+    expected_path = str(tmp_path / "base_path") + expected
+
+    assert http_handler.translate_path(url) == str(expected_path)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "../../../something.txt",
+        "/../../../something.txt",
+        "/static/../../../something.txt",
+        "/%2e%2e/%2e%2e/%2e%2e/something.txt",
+        "/..%2f..%2f..%2fsomething.txt",
+        "//something.txt",
+    ],
+)
+def test_served_paths_traversal(http_handler, tmp_path, url):
+    """URLs can't be used to access content outside the project www folder."""
+    assert http_handler.translate_path(url) == str(
+        tmp_path / "base_path" / "something.txt"
     )
 
 
