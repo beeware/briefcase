@@ -159,9 +159,9 @@ def test_build_app(build_command, first_app_generated, logging_level, tmp_path):
                 <!--@@ head:start @@-->
                 <!--@@ head:end @@-->
                 <!--@@ head-python:start @@-->
-                <!--------------------------------------------------
+                <!--================================================
                  * briefcase
-                 -------------------------------------------------->
+                 ================================================-->
                 <script type="module">
                     // Hide the splash screen when the page is ready.
                     import { hooks } from "https://pyscript.net/releases/2024.11.1/core.js";
@@ -181,9 +181,9 @@ def test_build_app(build_command, first_app_generated, logging_level, tmp_path):
                 <!--@@ body-start:end @@-->
 
                 <!--@@ body-python:start @@-->
-                <!--------------------------------------------------
+                <!--================================================
                  * briefcase
-                 -------------------------------------------------->
+                 ================================================-->
                 <script type="py" async="false" config="pyscript.toml">
                     import runpy
                     result = runpy.run_module(

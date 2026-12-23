@@ -222,6 +222,31 @@ def test_install_requirements(
     )
 
 
+def test_package_files(
+    create_command,
+    mock_venv,
+    mock_sim_venv,
+    first_app_generated,
+    tmp_path,
+):
+    """Files provided by installed packages are copied into the project folder."""
+    create_command.tools.host_arch = "wonky"
+    create_command.create_app_environment = mock.MagicMock(return_value=mock_sim_venv)
+    first_app_generated.requires = ["example"]
+    mock_venv.install_requirements.side_effect = lambda *args, install_path, **kwargs: (
+        create_file(
+            install_path / "example/deploy/files/Native/Example.swift",
+            "class Example {}",
+        )
+    )
+
+    create_command.install_app_requirements(first_app_generated, mock_venv)
+
+    assert (
+        tmp_path / "base_path/build/first-app/ios/xcode/Native/Example.swift"
+    ).read_text(encoding="utf-8") == "class Example {}"
+
+
 @pytest.mark.parametrize("include_version", [True, False])
 def test_legacy_support_format(
     create_command,
