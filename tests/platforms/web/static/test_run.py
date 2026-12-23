@@ -1,7 +1,6 @@
 import errno
 import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
-from pathlib import PurePosixPath
 from unittest import mock
 
 import pytest
@@ -513,9 +512,11 @@ def http_handler(monkeypatch, tmp_path):
 )
 def test_served_paths(http_handler, tmp_path, url, expected):
     """URLs are converted into paths in the project www folder."""
-    expected_path = str(PurePosixPath(tmp_path) / "base_path") + expected
+    expected_path = str(tmp_path / "base_path" / expected.lstrip("/"))
+    if expected.endswith("/"):
+        expected_path += "/"
 
-    assert http_handler.translate_path(url) == str(expected_path)
+    assert http_handler.translate_path(url) == expected_path
 
 
 @pytest.mark.parametrize(
@@ -532,7 +533,7 @@ def test_served_paths(http_handler, tmp_path, url, expected):
 def test_served_paths_traversal(http_handler, tmp_path, url):
     """URLs can't be used to access content outside the project www folder."""
     assert http_handler.translate_path(url) == str(
-        PurePosixPath(tmp_path) / "base_path/something.txt"
+        tmp_path / "base_path" / "something.txt"
     )
 
 
