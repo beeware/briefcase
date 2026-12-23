@@ -554,8 +554,13 @@ class HTTPHandler(SimpleHTTPRequestHandler):
 
     server: "LocalHTTPServer"
 
-    def translate_path(self, path):
-        return str(self.server.base_path / path[1:])
+    def __init__(self, request, client_address, server):
+        super().__init__(
+            request,
+            client_address,
+            server,
+            directory=str(server.base_path),
+        )
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
