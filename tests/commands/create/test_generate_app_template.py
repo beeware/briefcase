@@ -302,6 +302,18 @@ def test_x_permissions(
     )
 
 
+def test_x_permissions_repeated(create_command, myapp):
+    """Generating the app context multiple times doesn't lose permissions."""
+    myapp.permission = {
+        "camera": "I need to see you",
+        "DUMMY_sit": "I can't sit without an invitation",
+    }
+
+    context = create_command.full_app_context(myapp)
+
+    assert create_command.full_app_context(myapp) == context
+
+
 def test_no_authors(
     monkeypatch,
     create_command,
