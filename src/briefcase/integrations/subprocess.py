@@ -683,6 +683,9 @@ class Subprocess(Tool):
                 [str(arg) for arg in args], **self.final_kwargs(**kwargs)
             )
         except subprocess.CalledProcessError as e:
+            # Preserve the original arguments so error output can redact any
+            # SensitiveArg values. The subprocess itself still receives strings.
+            e.cmd = args
             # Subprocess errors will be logged, and also printed to console if we're at
             # DEBUG+ log levels. However, if we're at quiet=0 *and* a non-debug log
             # level, we need to explicitly output to the console.
