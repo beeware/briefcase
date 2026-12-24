@@ -610,7 +610,10 @@ class ConvertCommand(NewCommand):
         self.merge_or_copy_pyproject(project_dir / "pyproject.toml")
 
         # Copy license file if not already there
-        license_file = self.pep621_data.get("license", {}).get("file")
+        license_data = self.pep621_data.get("license", {})
+        license_file = (
+            license_data.get("file") if isinstance(license_data, dict) else None
+        )
 
         if license_file is None and not (self.base_path / "LICENSE").exists():
             self.console.warning(
