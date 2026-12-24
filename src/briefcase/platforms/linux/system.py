@@ -1674,7 +1674,7 @@ no extension).
                             f'url="{app.url}"',
                             "license=('Unknown')",
                             f"depends=({system_runtime_requires})",
-                            "changelog=CHANGELOG",
+                            f"changelog={changelog}",
                             'source=("$pkgname-$pkgver.tar.gz")',
                             "md5sums=('SKIP')",
                             "options=('!strip')",

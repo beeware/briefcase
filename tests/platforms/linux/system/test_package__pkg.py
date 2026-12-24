@@ -195,7 +195,7 @@ def test_pkg_package(
     assert (bundle_path / "pkgbuild/PKGBUILD").exists()
     with (bundle_path / "pkgbuild/PKGBUILD").open(encoding="utf-8") as f:
         assert f.read() == dedent(
-            """\
+            f"""\
             # Maintainer: Megacorp <maintainer@example.com>
             export PACKAGER="Megacorp <maintainer@example.com>"
             pkgname=first-app
@@ -206,13 +206,13 @@ def test_pkg_package(
             url="https://example.com/first-app"
             license=('Unknown')
             depends=('glibc>=2.99' 'python3')
-            changelog=CHANGELOG
+            changelog={changelog_filename}
             source=("$pkgname-$pkgver.tar.gz")
             md5sums=('SKIP')
             options=('!strip')
-            package() {
+            package() {{
                 cp -r "$srcdir/$pkgname-$pkgver/usr/" "$pkgdir"/usr/
-            }"""
+            }}"""
         )
 
     # A source tarball was created with the right content
