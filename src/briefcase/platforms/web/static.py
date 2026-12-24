@@ -140,8 +140,8 @@ class StaticWebBuildCommand(StaticWebMixin, BuildCommand):
                     flags=re.MULTILINE | re.DOTALL,
                 ),
                 (
-                    r"{indent}<!--@@ {insert}:start @@-->\n"
-                    r"{content}{indent}<!--@@ {insert}:end @@-->"
+                    "{indent}<!--@@ {insert}:start @@-->\n"
+                    "{content}{indent}<!--@@ {insert}:end @@-->"
                 ),
                 "html",
             )
@@ -151,8 +151,8 @@ class StaticWebBuildCommand(StaticWebMixin, BuildCommand):
                     flags=re.MULTILINE | re.DOTALL,
                 ),
                 (
-                    r"{indent}/*@@ {insert}:start @@*/\n"
-                    r"{content}{indent}/*@@ {insert}:end @@*/"
+                    "{indent}/*@@ {insert}:start @@*/\n"
+                    "{content}{indent}/*@@ {insert}:end @@*/"
                 ),
                 "css",
             )
