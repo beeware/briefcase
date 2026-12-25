@@ -140,8 +140,8 @@ class StaticWebBuildCommand(StaticWebMixin, BuildCommand):
                     flags=re.MULTILINE | re.DOTALL,
                 ),
                 (
-                    r"{indent}<!--@@ {insert}:start @@-->\n"
-                    r"{content}{indent}<!--@@ {insert}:end @@-->"
+                    "{indent}<!--@@ {insert}:start @@-->\n"
+                    "{content}{indent}<!--@@ {insert}:end @@-->"
                 ),
                 "html",
             )
@@ -151,8 +151,8 @@ class StaticWebBuildCommand(StaticWebMixin, BuildCommand):
                     flags=re.MULTILINE | re.DOTALL,
                 ),
                 (
-                    r"{indent}/*@@ {insert}:start @@*/\n"
-                    r"{content}{indent}/*@@ {insert}:end @@*/"
+                    "{indent}/*@@ {insert}:start @@*/\n"
+                    "{content}{indent}/*@@ {insert}:end @@*/"
                 ),
                 "css",
             )
@@ -168,12 +168,13 @@ class StaticWebBuildCommand(StaticWebMixin, BuildCommand):
                         body_map.get(kind, "").strip("\n") + "\n",
                         pattern_found.group(1),
                     )
+                    replacement = repl_tmpl.format(
+                        indent=pattern_found.group(1),
+                        insert=insert,
+                        content=indented_content,
+                    )
                     file_text = pattern.sub(
-                        repl_tmpl.format(
-                            indent=pattern_found.group(1),
-                            insert=insert,
-                            content=indented_content,
-                        ),
+                        lambda _match, repl=replacement: repl,
                         file_text,
                     )
                     any_match = True
