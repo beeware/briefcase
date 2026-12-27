@@ -173,6 +173,16 @@ Briefcase cross-platform permissions map to the following [`info`][] keys:
     * `UIBackgroundModes` will include `location` and `processing`
 * [`permission.photo_library`][permissionphoto_library]: `NSPhotoLibraryAddUsageDescription`
 
+## Package files
+
+A package can add whole files to the generated Xcode project. For example, a GUI toolkit can use a Swift source file to call an iOS API that is only available from Swift.
+
+When Briefcase installs an app's requirements (when running `briefcase create`, or `briefcase update -r`), it copies each file in a package's `deploy/files/` directory into the folder that contains the Xcode project, at the same path relative to that folder. If the template already has a file at that path, the package's file replaces it.
+
+Xcode compiles any source file in the project's `Native` folder as part of the app. For example, Briefcase copies `mypackage/deploy/files/Native/MyClass.swift` to `Native/MyClass.swift`, and Xcode then compiles it. A Swift class that is declared with `@objc(MyClass)` can be used from Python with [Rubicon](https://rubicon-objc.readthedocs.io), as `ObjCClass("MyClass")`.
+
+All packages share this folder, so use names for files and classes that are unlikely to clash with those of another package.
+
 ## Platform quirks
 
 ### Availability of third-party packages  { #ios-third-party-packages }
