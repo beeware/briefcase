@@ -1659,7 +1659,10 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
             }
         )
 
-        # Add in any extra template context to support permissions
+        # Add in any extra template context to support permissions. Extracting the
+        # cross-platform permissions modifies the permission definitions, so use a
+        # copy to avoid altering the configuration of the original app.
+        app = FinalizedAppConfig(app, permission=app.permission.copy())
         app_context.update(self.permissions_context(app, self._x_permissions(app)))
 
         # Add in any extra template context required by the output format.
