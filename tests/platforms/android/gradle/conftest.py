@@ -7,7 +7,7 @@ import pytest
 
 from briefcase.integrations.android_sdk import AndroidSDK
 from briefcase.integrations.subprocess import Subprocess
-from briefcase.platforms.android.gradle import GradlePackageCommand
+from briefcase.platforms.android.gradle import GradleMixin, GradlePackageCommand
 
 from ....utils import create_file, create_toml_file
 
@@ -36,6 +36,9 @@ def package_command(dummy_console, tmp_path, first_app_config, monkeypatch):
 
 @pytest.fixture
 def first_app_generated(first_app_config, tmp_path):
+    # Finalize the app config with Android details
+    first_app_config.min_os_version = GradleMixin.min_android_sdk_level
+
     # Create the briefcase.toml file
     create_toml_file(
         tmp_path
