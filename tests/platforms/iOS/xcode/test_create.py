@@ -222,6 +222,42 @@ def test_install_requirements(
     )
 
 
+def test_package_files(
+    create_command,
+    mock_venv,
+    mock_sim_venv,
+    first_app_generated,
+    tmp_path,
+):
+    """Files from installed packages replace those from previously installed ones."""
+    create_command.tools.host_arch = "wonky"
+    create_command.create_app_environment = mock.MagicMock(return_value=mock_sim_venv)
+    first_app_generated.requires = ["example"]
+    project_path = tmp_path / "base_path/build/first-app/ios/xcode"
+    create_file(
+        project_path / "app_packages.iphoneos/old/deploy/files/Native/Old.swift",
+        "class Old {}",
+    )
+    create_file(project_path / "Native/Old.swift", "class Old {}")
+
+    def install_requirements(*args, install_path, **kwargs):
+        # Like the real installer, remove the previously installed packages.
+        shutil.rmtree(install_path, ignore_errors=True)
+        create_file(
+            install_path / "example/deploy/files/Native/Example.swift",
+            "class Example {}",
+        )
+
+    mock_venv.install_requirements.side_effect = install_requirements
+
+    create_command.install_app_requirements(first_app_generated, mock_venv)
+
+    assert not (project_path / "Native/Old.swift").exists()
+    assert (project_path / "Native/Example.swift").read_text(
+        encoding="utf-8"
+    ) == "class Example {}"
+
+
 @pytest.mark.parametrize("include_version", [True, False])
 def test_legacy_support_format(
     create_command,

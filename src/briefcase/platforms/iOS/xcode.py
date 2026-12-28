@@ -703,6 +703,21 @@ class iOSXcodeCreateCommand(iOSXcodePassiveMixin, CreateCommand):
             support_path=self.support_path(app),
         )
 
+    def install_app_requirements(
+        self,
+        app: FinalizedAppConfig,
+        venv: VirtualEnvironment,
+    ):
+        # Files are the same for devices and simulators, so only handle them once.
+        device_packages_path = (
+            self.app_packages_path(app).parent / "app_packages.iphoneos"
+        )
+        # The old packages are deleted when the requirements are installed, so remove
+        # their files first.
+        self.remove_app_files(app, device_packages_path)
+        super().install_app_requirements(app, venv)
+        self.install_app_files(app, device_packages_path)
+
     def _install_app_requirements(
         self,
         app: FinalizedAppConfig,

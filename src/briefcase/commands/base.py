@@ -10,11 +10,13 @@ import re
 import subprocess
 import sys
 import tomllib
+import zipfile
 from abc import ABC, abstractmethod
 from argparse import RawDescriptionHelpFormatter
 from collections.abc import Collection, Iterable
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from textwrap import indent
 from typing import Any
 
 from cookiecutter import exceptions as cookiecutter_exceptions
@@ -52,6 +54,22 @@ from briefcase.integrations.virtual_environment import VirtualEnvironmentManager
 from briefcase.platforms import get_output_formats, get_platforms
 
 TOML_SAFE_NONE = "<::NONE::>"
+
+# Banner templates (Constants used in write_inserts). HTML_BANNER is also used in
+# XML files, so it must be a valid XML comment: it can't contain "--".
+HTML_BANNER = (
+    "<!--================================================\n"
+    " * {package}\n"
+    " ================================================-->\n"
+    "{content}"
+)
+
+CSS_BANNER = (
+    "/**************************************************\n"
+    " * {package}\n"
+    " *************************************************/\n"
+    "{content}"
+)
 
 
 def create_config(klass, config, msg):
@@ -1770,3 +1788,151 @@ Did you run Briefcase in a project directory that contains {filename.name!r}?"""
             changed = True
 
         return changed
+
+    def write_inserts(
+        self,
+        project_path: Path,
+        filename: Path,
+        inserts: dict[str, dict[str, str]],
+    ):
+        """Write inserts into an existing file.
+
+        This function looks for start and end markers in the named file and
+        replaces the content inside the markers with the inserted content.
+
+        Multiple formats of insert marker are inspected to accommodate HTML
+        and CSS/JS comment conventions:
+        * HTML: `<!--@@ insert:start @@--> and <!--@@ insert:end @@-->`
+        * CSS/JS: `/*@@ insert:start @@*/ and /*@@ insert:end @@*/`
+
+        Inserts and package contributions are processed in sorted order to ensure
+        deterministic builds.
+
+        :param project_path: The root of the project that contains the file.
+        :param filename: The file whose insert is to be written, relative to
+            `project_path`.
+        :param inserts: The inserts for the file. A 2 level dictionary, keyed by
+            the name of the insert to add, and then package that contributed the
+            insert.
+        """
+        # Load file content, skip if file not found
+        target_path = project_path / filename
+        try:
+            file_text = target_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            self.console.warning(f"  Target {filename} not found; skipping inserts.")
+            return
+
+        # Each insert slot and its package contributions are processed in sorted order
+        for insert, pkg_contribs in sorted(inserts.items()):
+            # Build bodies from the same contributions
+            html_body = "\n".join(
+                HTML_BANNER.format(package=pkg, content=text)
+                for pkg, text in sorted(pkg_contribs.items())
+                if text
+            )
+            css_body = "\n".join(
+                CSS_BANNER.format(package=pkg, content=text)
+                for pkg, text in sorted(pkg_contribs.items())
+                if text
+            )
+            body_map = {"html": html_body, "css": css_body}
+
+            slot = re.escape(insert)
+
+            # Build the compiled patterns directly once per slot
+            html_marker = (
+                re.compile(
+                    rf"(^[ \t]*)<!--@@ {slot}:start @@-->.*?<!--@@ {slot}:end @@-->",
+                    flags=re.MULTILINE | re.DOTALL,
+                ),
+                (
+                    r"{indent}<!--@@ {insert}:start @@-->\n"
+                    r"{content}{indent}<!--@@ {insert}:end @@-->"
+                ),
+                "html",
+            )
+            css_marker = (
+                re.compile(
+                    rf"(^[ \t]*)/\*@@ {slot}:start @@\*/.*?/\*@@ {slot}:end @@\*/",
+                    flags=re.MULTILINE | re.DOTALL,
+                ),
+                (
+                    r"{indent}/*@@ {insert}:start @@*/\n"
+                    r"{content}{indent}/*@@ {insert}:end @@*/"
+                ),
+                "css",
+            )
+
+            # Apply all matching marker styles
+            any_match = False
+            for pattern, repl_tmpl, kind in [html_marker, css_marker]:
+                # Search for pattern within file.
+                pattern_found = pattern.search(file_text)
+                if pattern_found:
+                    # Indent content to align with markers.
+                    indented_content = indent(
+                        body_map.get(kind, "").strip("\n") + "\n",
+                        pattern_found.group(1),
+                    )
+                    file_text = pattern.sub(
+                        repl_tmpl.format(
+                            indent=pattern_found.group(1),
+                            insert=insert,
+                            content=indented_content,
+                        ),
+                        file_text,
+                    )
+                    any_match = True
+
+            if not any_match:
+                self.console.warning(
+                    f"  Slot '{insert}' markers not found in {filename}; skipping."
+                )
+
+        # Save modified content
+        target_path.write_text(file_text, encoding="utf-8")
+
+    def _handle_insert(
+        self,
+        root: Path | zipfile.Path,
+        path: PurePosixPath,
+        package_key: str,
+        inserts: dict[str, dict[str, dict[str, str]]],
+    ) -> None:
+        """Handle deploy/inserts/<target>~<insert> files and register inserts.
+
+        :param root: The directory or wheel that contains the package.
+        :param path: PurePosixPath object of the file, relative to `root`.
+        :param package_key: Provenance label (e.g. "name version").
+        :param inserts: Nested dict of inserts keyed by target - insert - package.
+        """
+        self.console.info(f"    Found {path}")
+
+        rel_inside = "/".join(path.parts[3:])
+
+        if not rel_inside or rel_inside.endswith("/"):
+            self.console.warning(
+                f"    {path}: skipping; "
+                "not a valid insert file (empty path or directory)."
+            )
+            return
+
+        if "~" not in rel_inside:
+            self.console.warning(
+                f"    {path}: skipping; filename must match '<target>~<insert>'."
+            )
+            return
+
+        # Preserve any '~' that might exist in the target path
+        target, insert = rel_inside.rsplit("~", 1)
+        self.console.info(f"    {path}: Adding {insert} insert for {target}")
+
+        text = (root / str(path)).read_text(encoding="utf-8")
+
+        contrib_key = f"{package_key} (deploy insert: {rel_inside} from {path})"
+        pkg_map = inserts.setdefault(target, {}).setdefault(insert, {})
+        if pkg_map.get(contrib_key):
+            pkg_map[contrib_key] += "\n" + text
+        else:
+            pkg_map[contrib_key] = text
