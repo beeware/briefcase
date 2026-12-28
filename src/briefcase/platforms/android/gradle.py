@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import datetime
 import re
@@ -404,6 +405,15 @@ class GradleBuildCommand(GradleMixin, BuildCommand):
                 raise BriefcaseCommandError("Error while building project.") from e
 
 
+def logcat_filter(value: str) -> str:
+    """Validate a single logcat filter without accepting logcat command options."""
+    if not re.fullmatch(r"(?!-)[^:\s]+:[VDIWEFS]", value):
+        raise argparse.ArgumentTypeError(
+            "Expected TAG:PRIORITY, where priority is V, D, I, W, E, F or S."
+        )
+    return value
+
+
 class GradleRunCommand(GradleMixin, RunCommand):
     description = "Run an Android debug APK on a device (physical or virtual)."
     supports_debugger = True
@@ -420,6 +430,19 @@ class GradleRunCommand(GradleMixin, RunCommand):
     def verify_tools(self):
         super().verify_tools()
         self.tools.android_sdk.verify_emulator()
+
+    def _add_test_options(self, parser, context_label):
+        # Test mode reads the test suite result from the log stream.
+        group = parser.add_mutually_exclusive_group()
+        super()._add_test_options(group, context_label)
+        group.add_argument(
+            "--logcat",
+            metavar="TAG:PRIORITY",
+            action="append",
+            dest="logcat_filters",
+            type=logcat_filter,
+            help="Filter Android logs by tag and minimum priority. May be repeated.",
+        )
 
     def add_options(self, parser):
         super().add_options(parser)
@@ -531,6 +554,7 @@ class GradleRunCommand(GradleMixin, RunCommand):
         revoke_permissions: list[str] | None = None,
         forward_ports: list[int] | None = None,
         reverse_ports: list[int] | None = None,
+        logcat_filters: list[str] | None = None,
         **kwargs,
     ):
         """Start the application.
@@ -543,6 +567,7 @@ class GradleRunCommand(GradleMixin, RunCommand):
             the app.
         :param forward_ports: A list of ports to forward for the app.
         :param reverse_ports: A list of ports to reversed for the app.
+        :param logcat_filters: Filters for the app's live log stream.
         """
         device = self.target_device
         name = self.target_name
@@ -632,7 +657,7 @@ class GradleRunCommand(GradleMixin, RunCommand):
                         prefix=app.app_name,
                     )
                     # Start adb's logcat in a way that lets us stream the logs
-                    log_popen = adb.logcat(pid=pid)
+                    log_popen = adb.logcat(pid=pid, filters=logcat_filters)
 
                     # Stream the app logs.
                     self._stream_app_logs(

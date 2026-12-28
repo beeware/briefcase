@@ -101,6 +101,7 @@ def test_device_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "debugger": None,
         "debugger_host": "localhost",
         "debugger_port": 5678,
@@ -128,6 +129,7 @@ def test_device_selection_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "debugger": None,
         "debugger_host": "localhost",
         "debugger_port": 5678,
@@ -157,6 +159,7 @@ def test_extra_emulator_args_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "debugger": None,
         "debugger_host": "localhost",
         "debugger_port": 5678,
@@ -184,6 +187,7 @@ def test_shutdown_on_exit_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "debugger": None,
         "debugger_host": "localhost",
         "debugger_port": 5678,
@@ -216,6 +220,7 @@ def test_revoke_permission_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "debugger": None,
         "debugger_host": "localhost",
         "debugger_port": 5678,
@@ -248,6 +253,7 @@ def test_forward_ports_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "passthrough": [],
         "debugger": None,
         "debugger_host": "localhost",
@@ -277,6 +283,7 @@ def test_reverse_ports_option(run_command):
         "update_stub": False,
         "no_update": False,
         "test_mode": False,
+        "logcat_filters": None,
         "passthrough": [],
         "debugger": None,
         "debugger_host": "localhost",
@@ -459,7 +466,7 @@ def test_run_existing_device(
         package,
         quiet=2,
     )
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -472,6 +479,35 @@ def test_run_existing_device(
 
     # The emulator was not killed at the end of the test
     run_command.tools.mock_adb.kill.assert_not_called()
+
+
+def test_run_with_logcat_filters(run_command, first_app_config):
+    """Repeated logcat filters are passed to ADB in order."""
+    run_command.target_device = "exampleDevice"
+    run_command.target_name = "ExampleDevice"
+    options, _ = run_command.parse_options(
+        ["--logcat", "python.stdout:I", "--logcat", "*:S"]
+    )
+
+    run_command.run_app(first_app_config, **options)
+
+    run_command.tools.mock_adb.logcat.assert_called_once_with(
+        pid="777",
+        filters=["python.stdout:I", "*:S"],
+    )
+
+
+@pytest.mark.parametrize("value", ["-c", "tag:Z", "tag:I *:S", ":I"])
+def test_invalid_logcat_filter(run_command, value):
+    """Only a single tag and priority can be supplied per filter."""
+    with pytest.raises(SystemExit):
+        run_command.parse_options([f"--logcat={value}"])
+
+
+def test_logcat_filter_in_test_mode(run_command):
+    """Filtering the test log could hide the test suite result."""
+    with pytest.raises(SystemExit):
+        run_command.parse_options(["--test", "--logcat", "*:W"])
 
 
 def test_run_with_passthrough(run_command, first_app_config):
@@ -524,7 +560,7 @@ def test_run_with_passthrough(run_command, first_app_config):
         f"{first_app_config.package_name}.{first_app_config.module_name}",
         quiet=2,
     )
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -637,7 +673,7 @@ def test_run_slow_start(run_command, first_app_config, monkeypatch):
         == [mock.call("com.example.first_app", quiet=2)] * 3
     )
     assert time.sleep.mock_calls == [mock.call(0.01)] * 2
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="888")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="888", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -738,7 +774,7 @@ def test_run_idle_device(run_command, first_app_config):
         {},
     )
 
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -838,7 +874,7 @@ def test_run_test_mode(run_command, first_app_config):
         f"{first_app_config.package_name}.{first_app_config.module_name}",
         quiet=2,
     )
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -906,7 +942,7 @@ def test_run_test_mode_with_passthrough(run_command, first_app_config):
         f"{first_app_config.package_name}.{first_app_config.module_name}",
         quiet=2,
     )
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -969,7 +1005,7 @@ def test_run_test_mode_idle_device(run_command, first_app_config):
         {},
     )
 
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     run_command._stream_app_logs.assert_called_once_with(
         first_app_config,
@@ -1099,7 +1135,7 @@ def test_run_debugger(run_command, first_app_config, tmp_path, debugger):
         f"{first_app_config.package_name}.{first_app_config.module_name}",
         quiet=2,
     )
-    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777")
+    run_command.tools.mock_adb.logcat.assert_called_once_with(pid="777", filters=None)
 
     if isinstance(debugger, ServerDebugger):
         run_command.tools.mock_adb.forward.assert_called_once_with(

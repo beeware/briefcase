@@ -191,6 +191,22 @@ A configuration argument to be passed to the emulator on startup. For example, t
 
 You may specify multiple `--Xemulator` arguments; each one specifies a single argument to pass to the emulator, in the order they are specified.
 
+#### `--logcat=<tag>:<priority>`
+
+Filter the running app's log output by tag and minimum [`logcat` priority](https://developer.android.com/tools/logcat#filteringOutput). Use `*` to match all tags. For example, to show warnings and higher priorities, run:
+
+```console
+$ briefcase run android --logcat "*:W"
+```
+
+Repeat `--logcat` to combine filters. For example, to show messages from `python.stdout` at info level or higher and silence all other tags, run:
+
+```console
+$ briefcase run android --logcat python.stdout:I --logcat "*:S"
+```
+
+Supplying filters replaces the default `EGL_emulation:S` filter, which hides noisy emulator messages. You can't combine `--logcat` with `--test` because Briefcase reads the test result from the log.
+
 #### `--shutdown-on-exit`
 
 Instruct Briefcase to shut down the emulator when the run finishes. This is especially useful if you are running in headless mode, as the emulator will continue to run in the background, but there will be no visual manifestation that it is running. It may also be useful as a cleanup mechanism when running in a CI configuration.

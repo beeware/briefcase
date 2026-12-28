@@ -5,7 +5,17 @@ import pytest
 
 
 @pytest.mark.parametrize("is_color_enabled", [True, False])
-def test_logcat(mock_tools, adb, is_color_enabled, monkeypatch):
+@pytest.mark.parametrize(
+    ("options", "expected_filters"),
+    [
+        ({}, ["EGL_emulation:S"]),
+        ({"filters": ["*:W"]}, ["*:W"]),
+        ({"filters": ["python.stdout:I", "*:S"]}, ["python.stdout:I", "*:S"]),
+    ],
+)
+def test_logcat(
+    mock_tools, adb, is_color_enabled, monkeypatch, options, expected_filters
+):
     """Invoking `logcat()` calls `Popen()` with the appropriate parameters."""
     # Mock whether color is enabled for the console
     monkeypatch.setattr(
@@ -19,7 +29,7 @@ def test_logcat(mock_tools, adb, is_color_enabled, monkeypatch):
     mock_tools.subprocess.Popen.return_value = popen
 
     # Invoke logcat
-    result = adb.logcat("1234")
+    result = adb.logcat("1234", **options)
 
     # Validate call parameters.
     mock_tools.subprocess.Popen.assert_called_once_with(
@@ -31,7 +41,7 @@ def test_logcat(mock_tools, adb, is_color_enabled, monkeypatch):
             "--format=tag",
             "--pid",
             "1234",
-            "EGL_emulation:S",
+            *expected_filters,
         ]
         + (["--format=color"] if is_color_enabled else []),
         env=mock_tools.android_sdk.env,
