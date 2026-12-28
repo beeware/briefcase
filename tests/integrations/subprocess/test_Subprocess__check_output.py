@@ -7,6 +7,7 @@ from unittest.mock import ANY
 import pytest
 
 from briefcase.console import LogLevel
+from briefcase.integrations.subprocess import SensitiveArg
 
 from .conftest import CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW
 
@@ -143,6 +144,24 @@ def test_call_with_escaped_arg(mock_sub, capsys, caplog):
         ">>> Return code: -1\n"
         "\n"
     )
+
+
+def test_call_with_sensitive_arg_error(mock_sub, capsys):
+    """Sensitive arguments are redacted when a command fails."""
+    mock_sub._subprocess.check_output.side_effect = CalledProcessError(
+        returncode=-1,
+        cmd=["hello", "secret"],
+        output="output\n",
+        stderr=None,
+    )
+
+    with pytest.raises(CalledProcessError) as exc_info:
+        mock_sub.check_output(["hello", SensitiveArg("secret", "--token=")])
+
+    assert exc_info.value.cmd == ["hello", SensitiveArg("secret", "--token=")]
+    output = capsys.readouterr().out
+    assert "secret" not in output
+    assert "--token=********************" in output
 
 
 @pytest.mark.parametrize(
