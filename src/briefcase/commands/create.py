@@ -757,6 +757,28 @@ class CreateCommand(BaseCommand):
                     "`app_requirements_path` or `app_packages_path`"
                 ) from e
 
+    def install_app_files(self, app: FinalizedAppConfig, app_packages_path: Path):
+        """Copy whole files provided by the app's requirements into the project.
+
+        Files are read from each installed package's `deploy/files` folder, and copied
+        to the same path relative to the root of the project.
+
+        :param app: The config object for the app.
+        :param app_packages_path: The full path of the folder that contains the
+            installed packages.
+        """
+        for files_path in sorted(app_packages_path.glob("*/deploy/files")):
+            for path in sorted(files_path.rglob("*")):
+                if path.is_file():
+                    relative_path = path.relative_to(files_path)
+                    self.console.info(
+                        f"    {path.relative_to(app_packages_path).as_posix()}: "
+                        f"Adding {relative_path.as_posix()}"
+                    )
+                    target = self.bundle_path(app) / relative_path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    self.tools.shutil.copyfile(path, target)
+
     def install_app_code(self, app: FinalizedAppConfig):
         """Install the application code into the bundle.
 
