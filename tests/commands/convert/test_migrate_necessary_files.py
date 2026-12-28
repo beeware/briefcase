@@ -257,3 +257,101 @@ def test_two_warnings_without_license_and_changelog_file(
         mock.call(license_warning),
         mock.call(changelog_warning),
     ]
+
+
+@pytest.mark.parametrize("test_source_dir", ["tests"])
+def test_pre_pep621_specified_license_text(
+    convert_command,
+    project_dir_with_files,
+    dummy_app_name,
+    test_source_dir,
+):
+    """A template LICENSE is copied for a pre-PEP 621 string license if missing."""
+    convert_command.console.warning = mock.MagicMock()
+    create_file(
+        convert_command.base_path / "pyproject.toml",
+        '[project]\nlicense = "some text"',
+    )
+    create_file(convert_command.base_path / "CHANGELOG", "")
+    convert_command.migrate_necessary_files(
+        project_dir_with_files,
+        test_source_dir,
+        dummy_app_name,
+    )
+
+    assert (convert_command.base_path / "LICENSE").exists()
+    convert_command.console.warning.assert_called_once_with(
+        f"\nLicense file not found in '{convert_command.base_path}'. "
+        "Briefcase will create a template 'LICENSE' file."
+    )
+
+
+@pytest.mark.parametrize("test_source_dir", ["tests"])
+def test_existing_license_file_not_overwritten(
+    convert_command,
+    project_dir_with_files,
+    dummy_app_name,
+    test_source_dir,
+):
+    """Existing LICENSE file content is not overwritten during migration."""
+    convert_command.console.warning = mock.MagicMock()
+    create_file(
+        convert_command.base_path / "pyproject.toml",
+        '[project]\nlicense = "BSD-3-Clause"',
+    )
+    create_file(convert_command.base_path / "LICENSE", "existing license content")
+    create_file(convert_command.base_path / "CHANGELOG", "")
+    convert_command.migrate_necessary_files(
+        project_dir_with_files,
+        test_source_dir,
+        dummy_app_name,
+    )
+
+    assert (convert_command.base_path / "LICENSE").read_text(
+        encoding="utf-8"
+    ) == "existing license content"
+    convert_command.console.warning.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "pyproject_license",
+    [
+        'license = "BSD-3-Clause"\nlicense-files = ["LICENSE.file1", "LICENSE.file2"]',
+        'license-files = ["LICENSE.file1", "LICENSE.file2"]',
+        'license = "BSD-3-Clause"\nlicense-files = []',
+    ],
+)
+@pytest.mark.parametrize("test_source_dir", ["tests"])
+def test_pep639_specified_license_files(
+    convert_command,
+    project_dir_with_files,
+    dummy_app_name,
+    test_source_dir,
+    pyproject_license,
+):
+    """No template LICENSE is copied if license-files is defined."""
+    convert_command.console.warning = mock.MagicMock()
+    create_file(convert_command.base_path / "LICENSE.file1", "custom license 1")
+    create_file(convert_command.base_path / "LICENSE.file2", "custom license 2")
+    create_file(
+        convert_command.base_path / "pyproject.toml",
+        f"[project]\n{pyproject_license}",
+    )
+    create_file(convert_command.base_path / "CHANGELOG", "")
+    convert_command.migrate_necessary_files(
+        project_dir_with_files,
+        test_source_dir,
+        dummy_app_name,
+    )
+
+    assert not (convert_command.base_path / "LICENSE").exists()
+    assert (convert_command.base_path / "LICENSE.file1").read_text(
+        encoding="utf-8"
+    ) == "custom license 1"
+    assert (convert_command.base_path / "LICENSE.file2").read_text(
+        encoding="utf-8"
+    ) == "custom license 2"
+    assert pyproject_license in (
+        convert_command.base_path / "pyproject.toml"
+    ).read_text(encoding="utf-8")
+    convert_command.console.warning.assert_not_called()
