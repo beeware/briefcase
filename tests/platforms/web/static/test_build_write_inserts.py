@@ -224,3 +224,28 @@ def test_write_insert_ignores_empty_contributions(build_command, app_config):
 
     # Ensure no banner for empty contribution
     assert " * pkg" not in out
+
+
+def test_write_insert_preserves_backslashes(build_command, app_config):
+    """Backslashes in insert content should not be interpreted as regex escapes."""
+    css_file = "/*@@ css:start @@*/\nX\n/*@@ css:end @@*/\n"
+    css_target = write_target_file(
+        app_config._path, "static/css/briefcase.css", css_file
+    )
+    css_content = r'.bullet::before { content: "\2022"; } /* \1 \g<0> \\ */'
+    build_command.write_inserts(
+        app_config,
+        Path("static/css/briefcase.css"),
+        {"css": {"pkg": css_content}},
+    )
+    assert css_content in css_target.read_text(encoding="utf-8")
+
+    html_file = "<!--@@ head:start @@-->\nX\n<!--@@ head:end @@-->\n"
+    html_target = write_target_file(app_config._path, "index.html", html_file)
+    html_content = r"<script>const re = /\d+\1\\/</script>"
+    build_command.write_inserts(
+        app_config,
+        Path("index.html"),
+        {"head": {"pkg": html_content}},
+    )
+    assert html_content in html_target.read_text(encoding="utf-8")
