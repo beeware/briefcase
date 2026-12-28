@@ -172,6 +172,29 @@ def test_pep621_specified_license_text(
 
 
 @pytest.mark.parametrize("test_source_dir", ["tests"])
+def test_pep621_string_license(
+    convert_command,
+    project_dir_with_files,
+    dummy_app_name,
+    test_source_dir,
+):
+    """A string license value does not cause migration to fail."""
+    create_file(
+        convert_command.base_path / "pyproject.toml",
+        '[project]\nlicense = "MIT"',
+    )
+    create_file(convert_command.base_path / "CHANGELOG", "")
+
+    convert_command.migrate_necessary_files(
+        project_dir_with_files,
+        test_source_dir,
+        dummy_app_name,
+    )
+
+    assert (convert_command.base_path / "LICENSE").exists()
+
+
+@pytest.mark.parametrize("test_source_dir", ["tests"])
 def test_warning_without_changelog_file(
     convert_command,
     project_dir_with_files,
