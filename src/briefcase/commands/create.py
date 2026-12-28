@@ -779,6 +779,23 @@ class CreateCommand(BaseCommand):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     self.tools.shutil.copyfile(path, target)
 
+    def remove_app_files(self, app: FinalizedAppConfig, app_packages_path: Path):
+        """Remove the whole files that the app's installed requirements added.
+
+        This runs before the requirements are reinstalled, so that the project doesn't
+        keep files from a package that has been removed or changed.
+
+        :param app: The config object for the app.
+        :param app_packages_path: The full path of the folder that contains the
+            installed packages.
+        """
+        for files_path in app_packages_path.glob("*/deploy/files"):
+            for path in files_path.rglob("*"):
+                if path.is_file():
+                    (self.bundle_path(app) / path.relative_to(files_path)).unlink(
+                        missing_ok=True
+                    )
+
     def install_app_code(self, app: FinalizedAppConfig):
         """Install the application code into the bundle.
 

@@ -407,12 +407,7 @@ class GradleCreateCommand(GradleMixin, CreateCommand):
         """
         common_path = self.app_packages_path(app) / "common"
         project_path = self.project_path(app)
-        for files_path in common_path.glob("*/deploy/files"):
-            for path in files_path.rglob("*"):
-                if path.is_file():
-                    (project_path / path.relative_to(files_path)).unlink(
-                        missing_ok=True
-                    )
+        self.remove_app_files(app, common_path)
 
         # Empty every slot that an installed package wrote an insert into.
         slots: dict[str, dict[str, dict[str, str]]] = {}
