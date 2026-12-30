@@ -491,7 +491,7 @@ is not available.
 
 You may need to build a non-universal app by setting:
 
-    universal_build = False
+    universal_build = false
 
 in the macOS configuration section of your pyproject.toml.
 """,

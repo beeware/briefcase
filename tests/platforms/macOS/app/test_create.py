@@ -611,7 +611,7 @@ def test_install_app_packages(
             "\n"
             "You may need to build a non-universal app by setting:\n"
             "\n"
-            "    universal_build = False\n"
+            "    universal_build = false\n"
             "\n"
             "in the macOS configuration section of your pyproject.toml.\n"
         ),

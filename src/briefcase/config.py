@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+import tomli_w
 from build import BuildBackendException
 from build.util import project_wheel_metadata
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
@@ -1000,8 +1001,7 @@ def _normalize_pep621_license_text_config(
             Update your configuration to put the full license text in a file
             and use PEP 639 format for the license definition:
 
-                license = "{spdx_id}"
-                license-files = ["LICENSE"]
+                {toml_example({"license": spdx_id, "license-files": ["LICENSE"]})}
 
             You should not release your project without resolving this warning.
         """,
@@ -1065,8 +1065,7 @@ def _normalize_pep621_license_file_config(
 
             Update your configuration to use PEP 639 format:
 
-                license = "{license}"
-                license-files = ["{license_file}"]
+                {toml_example({"license": license, "license-files": [license_file]})}
 
             You should not release your project without resolving this warning.
         """,
@@ -1150,8 +1149,7 @@ def _normalize_pre_pep621_license_config(
             Update your configuration to put the full license text in a file
             and use PEP 639 format for the license definition:
 
-                license = "{spdx_id}"
-                license-files = ["LICENSE"]
+                {toml_example({"license": spdx_id, "license-files": ["LICENSE"]})}
 
             You should not release your project without resolving this warning.
         """,
@@ -1387,6 +1385,20 @@ def warn_invalid_legacy_project_name(global_config, console):
         )
 
 
+def toml_example(data: dict[str, Any], indent: int = 16) -> str:
+    """Render ``data`` as TOML for embedding in a user-facing message.
+
+    Every line after the first is indented by ``indent`` spaces, so the result can be
+    interpolated into an indented (dedented-later) f-string at that same indentation.
+
+    :param data: The configuration to render.
+    :param indent: The indentation of the line the result is interpolated into.
+    :returns: The TOML text, without a trailing newline.
+    """
+    first, *rest = tomli_w.dumps(data).strip().splitlines()
+    return "\n".join([first, *(f"{' ' * indent}{line}" for line in rest)])
+
+
 def handle_deprecated_author_config(global_config, console):
     """Warn about, and coerce, the deprecated `author`/`author_email` settings."""
     if not {"author", "author_email"} & global_config.keys():
@@ -1411,8 +1423,6 @@ def handle_deprecated_author_config(global_config, console):
         entry["email"] = author_email
     global_config["authors"] = [entry]
 
-    inline_table = ", ".join(f'{key} = "{value}"' for key, value in entry.items())
-
     console.warning_banner(
         "Deprecated author configuration",
         f"""
@@ -1421,9 +1431,7 @@ def handle_deprecated_author_config(global_config, console):
 
             Update your configuration to use `authors`:
 
-                authors = [
-                    {{{inline_table}}},
-                ]
+                {toml_example({"authors": [entry]})}
 
             See https://briefcase.beeware.org/en/latest/reference/configuration/#authors
         """,
