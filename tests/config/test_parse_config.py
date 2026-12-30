@@ -1844,7 +1844,7 @@ def test_deprecated_author_email_config(tmp_path):
     assert "author_email" not in global_config
     console.warning_banner.assert_called_once_with(
         "Deprecated author configuration",
-        PartialMatchString('{email = "jane@example.com"},'),
+        PartialMatchString('{ email = "jane@example.com" },'),
     )
 
 
@@ -1922,7 +1922,7 @@ def test_deprecated_author_config_message_is_valid_toml(tmp_path):
 
     message = console.warning_banner.call_args.args[1]
     start = message.index("authors = [")
-    snippet = message[start : message.index("]", start) + 1].replace("{{", "{")
+    snippet = message[start : message.index("]", start) + 1]
     assert tomllib.loads(snippet) == {
         "authors": [{"name": 'Jane "JD" Developer \\ Zoë'}]
     }
