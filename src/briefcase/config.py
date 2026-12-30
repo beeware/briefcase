@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import keyword
 import re
 import subprocess
@@ -13,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+import tomli_w
 from build import BuildBackendException
 from build.util import project_wheel_metadata
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
@@ -1395,8 +1395,7 @@ def handle_deprecated_author_config(global_config, console):
     global_config["authors"] = [entry]
 
     inline_table = ", ".join(
-        f"{key} = {json.dumps(value, ensure_ascii=False)}"
-        for key, value in entry.items()
+        tomli_w.dumps({key: value}).strip() for key, value in entry.items()
     )
 
     console.warning_banner(
