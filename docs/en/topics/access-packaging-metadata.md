@@ -27,7 +27,7 @@ The `metadata` returned by this code will be a dictionary-like object that conta
 It will also have the following keys, derived from your application's `pyproject.toml` configuration:
 
 - **Name** - [`app_name`][]
-- **Formal-Name** - [`formal_name`][]
+- **Formal-Name** - [`formal-name`][]
 - **App-ID** - [`bundle`][] and [`app_name`][], joined with a `.`
 - **Version** - [`version`][]
 - **Summary** - [`description`][]

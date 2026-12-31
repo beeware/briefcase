@@ -104,9 +104,9 @@ Android projects use `.png` format icons, in round, square and adaptive variants
     * 324px (`xxhdpi`; 3x scale; 198px drawable area)
     * 432px (`xxxhdpi`; 4x scale; 264px drawable area)
 
-The `round` and `square` icons should include their background color in the image. The `adaptive` icons should have a transparent background; the icon image should be centered in the overall image, and should not exceed the drawable area. The background color of the adaptive icon will be the value specified with [`splash_background_color`][].
+The `round` and `square` icons should include their background color in the image. The `adaptive` icons should have a transparent background; the icon image should be centered in the overall image, and should not exceed the drawable area. The background color of the adaptive icon will be the value specified with [`splash-background-color`][].
 
-The icon will also be used to populate the splash screen. You can specify a background color for the splash screen using the [`splash_background_color`][] configuration setting.
+The icon will also be used to populate the splash screen. You can specify a background color for the splash screen using the [`splash-background-color`][] configuration setting.
 
 Android projects do not support installer images.
 
@@ -115,13 +115,13 @@ Android projects do not support installer images.
 Android allows for some customization of the colors used by your app:
 
 * [`base_theme`][] is used to set the base Android theme.
-* [`accent_color`][] is used as a subtle highlight throughout your app to call attention to key elements. It's used on things like form labels and inputs.
-* [`primary_color`][] is the main branding color of the app. Material 3 themes use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
-* [`primary_color_dark`][] is used alongside the primary color to color the status bar at the top of the screen.
-* [`primary_text_color`][] is the color of text and icons drawn on the primary color, such as button labels.
-* [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
+* [`accent-color`][] is used as a subtle highlight throughout your app to call attention to key elements. It's used on things like form labels and inputs.
+* [`primary-color`][] is the main branding color of the app. Material 3 themes use it for prominent controls, such as buttons, and color the app bar with the theme's surface color. AppCompat themes use it to color the app bar in the main window.
+* [`primary-color-dark`][] is used alongside the primary color to color the status bar at the top of the screen.
+* [`primary-text-color`][] is the color of text and icons drawn on the primary color, such as button labels.
+* [`splash-background-color`][] is the color of the splash background that displays while an app is loading.
 
-[`accent_color`][], [`primary_color`][], [`primary_color_dark`][] and [`primary_text_color`][] can each be a single color, used in both light and dark mode; or an inline table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
+[`accent-color`][], [`primary-color`][], [`primary-color-dark`][] and [`primary-text-color`][] can each be a single color, used in both light and dark mode; or an inline table with separate `day` and `night` colors. The `night` color is used when the device is in dark mode. A table must define both colors. For example:
 
 ```toml
 primary_color = { day = "#5B2A8C", night = "#D4BBFF" }

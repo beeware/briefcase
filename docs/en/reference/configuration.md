@@ -6,12 +6,12 @@ If you have an application called "My App", with source code in the `src/myapp` 
 
 ```toml
 [tool.briefcase]
-project_name = "my-project"
+project-name = "my-project"
 bundle = "com.example"
 version = "0.1"
 
 [tool.briefcase.app.myapp]
-formal_name = "My App"
+formal-name = "My App"
 description = "My first Briefcase App"
 sources = ['src/myapp']
 ```
@@ -23,9 +23,9 @@ The location of the `pyproject.toml` file is treated as the root of the project 
 Briefcase will detect changes to most of these settings, and will automatically re-run `briefcase create` in response. However, there are some settings that require an explicit command to trigger an update:
 
 - For [`sources`][], run `briefcase update`, or pass the `-u` option to `briefcase build` or `briefcase run`.
-- For [`test_sources`][], run `briefcase update --test`, or pass the `-u` option to `briefcase build --test` or `briefcase run --test`.
+- For [`test-sources`][], run `briefcase update --test`, or pass the `-u` option to `briefcase build --test` or `briefcase run --test`.
 - For [`requires`][], run `briefcase update -r`, or pass the `-r` option to `briefcase build` or `briefcase run`.
-- For [`test_requires`][], run `briefcase update --test -r`, or pass the `-r` option to `briefcase build --test` or `briefcase run --test`.
+- For [`test-requires`][], run `briefcase update --test -r`, or pass the `-r` option to `briefcase build --test` or `briefcase run --test`.
 - For [`icon`][] (including an [`document_type_id.icon`][icon] definition in a document type), run `briefcase update --update-resources`, or pass the `--update-resources` option to `briefcase build` or `briefcase run`.
 
 ## Configuration sections
@@ -76,9 +76,9 @@ A [PEP 639](https://peps.python.org/pep-0639/) license specification for the pro
 license = "BSD-3-Clause"
 ```
 
-Many platforms will also require a [`license_files`][] definition.
+Many platforms will also require a [`license-files`][] definition.
 
-#### `project_name`
+#### `project-name`
 
 The project is the collection of all applications that are described by the briefcase configuration. For projects with a single app, this may be the same as the app name of the solitary packaged app. It must be a [valid PEP 621 project name](https://packaging.python.org/en/latest/specifications/name-normalization/#name-format); it will be automatically normalized by Briefcase.
 
@@ -108,11 +108,11 @@ authors = [
 ]
 ```
 
-#### `default_app`
+#### `default-app`
 
 The app that `briefcase run` and `briefcase dev` start when no `-a`/`--app` option is given and the project defines more than one app. It must name an app defined in the project; naming an undefined app is a configuration error. When no default app is configured, the app selection menu is shown, and passing `-a` with no value still shows that menu, with the configured default app selected.
 
-#### `env_manager`
+#### `env-manager`
 
 The environment manager to use when creating isolated Python environments and installing requirements. Must be one of:
 
@@ -122,11 +122,11 @@ The environment manager to use when creating isolated Python environments and in
 
 Defaults to `venv`. For details on using different environment managers, see the [environment management reference][environment-management].
 
-#### `license_files`
+#### `license-files`
 
-A [PEP 639](https://peps.python.org/pep-0639/) specification for the files in the project that define licenses that should be included with the packaged app. `license_files` must be a list of strings, each of which references a filename in the project (relative to the location of the `pyproject.toml`):
+A [PEP 639](https://peps.python.org/pep-0639/) specification for the files in the project that define licenses that should be included with the packaged app. `license-files` must be a list of strings, each of which references a filename in the project (relative to the location of the `pyproject.toml`):
 ```toml
-license_files = ["LICENSE"]
+license-files = ["LICENSE"]
 ```
 
 This list *can* be empty. However, many platforms require at least one license file for distribution, so it is generally advisable to provide at least one license file.
@@ -155,15 +155,15 @@ Unlike most other keys in a configuration file, [`sources`][] is a *cumulative* 
 
 If directories with the same name are present, their contents are merged. If files with the same name are present, those from later entries in the concatenated list will take priority over earlier ones.
 
-The only time `sources` is *not* required is if you are is [packaging an external application][packaging-external-apps]. If you are packaging an external application, `external_package_path` must be defined, and `sources` *must not* be defined.
+The only time `sources` is *not* required is if you are is [packaging an external application][packaging-external-apps]. If you are packaging an external application, `external-package-path` must be defined, and `sources` *must not* be defined.
 
 ### Optional values
 
-#### `accent_color`
+#### `accent-color`
 
 A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). Used as subtle secondary color to be used throughout an application to call attention to key elements. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
-#### `allow_subprocesses`
+#### `allow-subprocesses`
 
 A Boolean describing whether the bundled application should allow the use of Python subprocesses. Set to `false` by default; `sys.executable` will be set to an empty string in bundled applications. If set to `true`, and the platform supports subprocesses, `sys.executable` will be set to the path of a Python binary that can be used in calls to [`subprocess.run()`][subprocess.run] etc to spawn a Python interpreter.
 
@@ -171,21 +171,21 @@ A Boolean describing whether the bundled application should allow the use of Pyt
 
 A build identifier. An integer, used in addition to the version specifier, to identify a specific compiled version of an application.
 
-#### `bundle_identifier`
+#### `bundle-identifier`
 
 An application identifier to use in place of the one Briefcase builds from [`bundle`][] and the app name. This is most useful in a platform section, when an app's existing app store listings use a different identifier on each platform:
 
 ```toml
 [tool.briefcase.app.myapp.iOS]
-bundle_identifier = "com.example.myapp.ios"
+bundle-identifier = "com.example.myapp.ios"
 
 [tool.briefcase.app.myapp.android]
-bundle_identifier = "com.example.myapp"
+bundle-identifier = "com.example.myapp"
 ```
 
 On Android, this sets the application ID that identifies the app on a device and in the Play Store. The app's Java package name still comes from [`bundle`][] and the app name.
 
-#### `cleanup_paths`
+#### `cleanup-paths`
 
 A list of strings describing paths that will be *removed* from the project after the installation of the support package and app code. The paths provided will be interpreted relative to the platform-specific build folder generated for the app (e.g., the `build/my-app/macOS/app` folder in the case of a macOS app).
 
@@ -197,10 +197,10 @@ Paths can be:
 
 Paths are treated as format strings prior to glob expansion. You can use Python string formatting to include references to configuration properties of the app (e.g., `app.formal_name`, `app.version`, etc).
 
-For example, the following [`cleanup_paths`][] specification:
+For example, the following [`cleanup-paths`][] specification:
 
 ```python
-cleanup_paths = [
+cleanup-paths = [
     "path/to/unneeded_file.txt",
     "path/to/unneeded_directory",
     "path/**/*.exe",
@@ -215,17 +215,17 @@ on an app with a formal name of "My App" would remove:
 3.  Any `.exe` file in `path` or its subdirectories.
 4.  The file `My App/content/extra.doc`.
 
-#### `console_app`
+#### `console-app`
 
 A Boolean describing if the app is a console app, or a GUI app. Defaults to `False` (producing a GUI app). This setting has no effect on platforms that do not support a console mode (e.g., web or mobile platforms). On platforms that do support console apps, the resulting app will write output directly to `stdout`/`stderr` (rather than writing to a system log), creating a terminal window to display this output (if the platform allows).
 
-#### `exit_regex`
+#### `exit-regex`
 
 A regular expression that will be executed against the console output generated by an application. If/when the regular expression find match, the application will be terminated; the line matching the regular expression will *not* be output to the console. Used by Briefcase to monitor test suites; however, the filter will also be honored on normal `run` invocations.
 
 The regular expression should capture a single group named `returncode`, capturing the integer exit status that should be reported for the process. The default value for this regular expression is `^>>>>>>>>>> EXIT (?P<returncode>.*) <<<<<<<<<<$` The regex will be compiled with the `re.MULTILINE` flag enabled.
 
-#### `external_package_path`
+#### `external-package-path`
 
 /// admonition | Only for external apps
 
@@ -234,11 +234,11 @@ This setting is only required if you're using Briefcase to [package an external 
 
 ///
 
-The value of `external_package_path` defines the path to the root of a folder that will be packaged as an application. The contents of `external_package_path` is what will be shipped to the end user as the installed app.
+The value of `external-package-path` defines the path to the root of a folder that will be packaged as an application. The contents of `external-package-path` is what will be shipped to the end user as the installed app.
 
-If `external_package_path` is defined, `sources` must *not* be defined.
+If `external-package-path` is defined, `sources` must *not* be defined.
 
-#### `external_package_executable_path`
+#### `external-package-executable-path`
 
 /// admonition | Only for external apps
 
@@ -247,11 +247,11 @@ This setting is only allowed if you're using Briefcase to [package an external a
 
 ///
 
-The path, relative to [`external_package_path`][], to the executable that will be used by the [application launcher][install_launcher] and [document types][].
+The path, relative to [`external-package-path`][], to the executable that will be used by the [application launcher][install-launcher] and [document types][].
 
 This setting is only used on Windows.
 
-#### `formal_name`
+#### `formal-name`
 
 The application name as it should be displayed to humans. This name may contain capitalization and punctuation. If it is not specified, the `name` will be used.
 
@@ -261,45 +261,45 @@ A path, relative to the directory where the `pyproject.toml` file is located, to
 
 Some platforms require multiple icons, at different sizes; these will be handled by appending the required size to the provided icon name. For example, iOS requires multiple icon sizes (ranging from 20px to 1024px); Briefcase will look for `resources/icon-20.png`, `resources/icon-1024.png`, and so on. The sizes that are required are determined by the platform template. See the documentation for each platform for the required icon sizes.
 
-#### `install_launcher`
+#### `install-launcher`
 
 Whether the installer should add the app to the system's applications menu. Defaults to `True`, unless the app is a [console app][cli-apps].
 
 This setting is only used on Windows.
 
-#### `installer_icon`
+#### `installer-icon`
 
 A path, relative to the directory where the `pyproject.toml` file is located, to an image to use as the icon for the installer. As with [`icon`][], the path should *exclude* the extension, and a platform-appropriate extension will be appended when the application is built. See the documentation for each platform for how the installer image will be used, and the required icon sizes.
 
-#### `installer_background`
+#### `installer-background`
 
 A path, relative to the directory where the `pyproject.toml` file is located, to an image to use as the background for the installer. The path should *exclude* the extension, and a platform-appropriate extension will be appended when the application is built. See the documentation for each platform for how the installer image will be used, and the required image size.
 
-#### `installer_banner`
+#### `installer-banner`
 
 A path, relative to the directory where the `pyproject.toml` file is located, to an image to use as a banner for installer dialogs. The path should *exclude* the extension, and a platform-appropriate extension will be appended when the application is built. See the documentation for each platform for how the installer image will be used, and the required image size.
 
-#### `long_description`
+#### `long-description`
 
-A longer description of the purpose of the application. This description can be multiple paragraphs, if necessary. The long description *must not* be a copy of the [`description`][], or include the [`description`][] as the first line of the [`long_description`][].
+A longer description of the purpose of the application. This description can be multiple paragraphs, if necessary. The long description *must not* be a copy of the [`description`][], or include the [`description`][] as the first line of the [`long-description`][].
 
-#### `min_os_version`
+#### `min-os-version`
 
 A string describing the minimum OS version that the generated app will support. This value is only used on platforms that have a clear mechanism for specifying OS version compatibility; on the platforms where it *is* used, the interpretation of the value is platform specific. Refer to individual platform guides for details on how the provided value is interpreted.
 
-#### `primary_color`
+#### `primary-color`
 
 A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). Used as the primary color for the application. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
-#### `primary_color_dark`
+#### `primary-color-dark`
 
 A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). This color is used alongside the primary color. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
-#### `primary_text_color`
+#### `primary-text-color`
 
 A hexadecimal RGB color value (e.g., `#008577`), or an inline table of colors if the platform supports multiple color palettes (e.g, `{ day = "#5B2A8C", night = "#D4BBFF" }` if the platform theme has "day" and "night" modes). This color is used for text and icons drawn on the primary color, such as button labels. This setting is only used if the platform allows color modification, otherwise it is ignored.
 
-#### `requirement_installer_args`
+#### `requirement-installer-args`
 
 A list of strings of arguments to pass to the environment manager when installing requirements for the app.
 
@@ -310,30 +310,30 @@ If you encounter a false-positive and need to prevent this transformation, you m
 The following examples will have the relative path transformed to an absolute one when Briefcase runs the requirement installation command if the path `wheels` exists relative to the configuration file:
 
 ```toml
-requirement_installer_args = ["--find-links", "./wheels"]
+requirement-installer-args = ["--find-links", "./wheels"]
 ```
 ```toml
-requirement_installer_args = ["-f", "../wheels"]
+requirement-installer-args = ["-f", "../wheels"]
 ```
 
 On the other hand, the next two examples avoid it because the string starts with `-`, does not start with a relative path indication (`./` or `../`), or do not resolve to an existing path:
 
 ```toml
-requirement_installer_args = ["-f./wheels"]
+requirement-installer-args = ["-f./wheels"]
 ```
 ```toml
-requirement_installer_args = ["--find-links=./wheels"]
+requirement-installer-args = ["--find-links=./wheels"]
 ```
 ```toml
-requirement_installer_args = ["-f", "wheels"]
+requirement-installer-args = ["-f", "wheels"]
 ```
 ```toml
-requirement_installer_args = ["-f", "./this/path/does/not/exist"]
+requirement-installer-args = ["-f", "./this/path/does/not/exist"]
 ```
 
 /// admonition | Supported arguments
 
-The arguments supported in [`requirement_installer_args`][] depend on the [environment manager][environment-management] being used.
+The arguments supported in [`requirement-installer-args`][] depend on the [environment manager][environment-management] being used.
 
 Briefcase does not validate the inputs to this configuration, and will report the errors raised by the environment manager.
 
@@ -345,37 +345,37 @@ A list of packages that must be packaged with this application.
 
 Unlike most other keys in a configuration file, [`requires`][] is a *cumulative* setting. If an application defines requirements at the global level, application level, *and* platform level, the final set of requirements will be the *concatenation* of requirements from all levels, starting from least to most specific.
 
-The format for specifying requirements is determined by the [environment manager][env_manager] that is in use. For details on the format for specifying requirements, see the [environment management reference][environment-management].
+The format for specifying requirements is determined by the [environment manager][env-manager] that is in use. For details on the format for specifying requirements, see the [environment management reference][environment-management].
 
 #### `revision`
 
 An identifier used to differentiate specific builds of the same version of an app. Defaults to `1` if not provided.
 
-#### `splash_background_color`
+#### `splash-background-color`
 
 A hexadecimal RGB color value (e.g., `#6495ED`) to use as the background color for splash screens.
 
 If the platform output format does not use a splash screen, this setting is ignored.
 
-#### `stub_binary`
+#### `stub-binary`
 
 A file path or URL pointing at a pre-compiled binary (or a zip/tarball of a binary) that can be used as an entry point for a bundled application.
 
 If this setting is not provided, and a stub binary is required by the platform, Briefcase will use the default stub binary for the platform.
 
-#### `stub_binary_hash`
+#### `stub-binary-hash`
 
-A string describing the expected hash of the file referenced by [`stub_binary`][] (or the revision referenced by [`stub_binary_revision`][]), in the form `<algorithm>:<hexdigest>` (e.g. `"sha256:2c26b46b..."`). If a stub binary is specified and a hash is provided, Briefcase will verify a downloaded stub binary against this hash, and raises an error if the hash doesn't match. If no hash is provided, a warning will be displayed.
+A string describing the expected hash of the file referenced by [`stub-binary`][] (or the revision referenced by [`stub-binary-revision`][]), in the form `<algorithm>:<hexdigest>` (e.g. `"sha256:2c26b46b..."`). If a stub binary is specified and a hash is provided, Briefcase will verify a downloaded stub binary against this hash, and raises an error if the hash doesn't match. If no hash is provided, a warning will be displayed.
 
 A hash algorithm of `unverified` can be used to explicitly declare that the hash should not be checked; the hash value will be ignored, and can be used to document why hash verification isn't necessary (e.g., `"unverified:rolling release"`)
 
-#### `stub_binary_revision`
+#### `stub-binary-revision`
 
 The specific revision of the stub binary that should be used. By default, Briefcase will use the stub binary revision nominated by the application template. If you specify a stub binary revision, that will override the revision nominated by the application template.
 
-If you specify an explicit stub binary (using the [`stub_binary`][] setting), this argument is ignored.
+If you specify an explicit stub binary (using the [`stub-binary`][] setting), this argument is ignored.
 
-#### `support_package`
+#### `support-package`
 
 A file path or URL pointing at a tarball containing a Python support package. (i.e., a precompiled, embeddable Python interpreter for the platform)
 
@@ -383,13 +383,13 @@ If this setting is not provided, Briefcase will use the default support package 
 
 The setting will be ignored if the app's environment manager is responsible for providing Python (e.g., Conda).
 
-#### `support_package_hash`
+#### `support-package-hash`
 
-A string describing the expected hash of the file referenced by [`support_package`][] (or the revision referenced by [`support_revision`][]), in the form `"<algorithm>:<hexdigest>"` (e.g. `"sha256:2c26b46b..."`). If a support package is specified and a hash is provided, Briefcase will verify a downloaded support package against this hash, and raise an error if the hash doesn't match. If no hash is provided, a warning will be displayed.
+A string describing the expected hash of the file referenced by [`support-package`][] (or the revision referenced by [`support-revision`][]), in the form `"<algorithm>:<hexdigest>"` (e.g. `"sha256:2c26b46b..."`). If a support package is specified and a hash is provided, Briefcase will verify a downloaded support package against this hash, and raise an error if the hash doesn't match. If no hash is provided, a warning will be displayed.
 
 A hash algorithm of `unverified` can be used to explicitly declare that the hash should not be checked; the hash value will be ignored, and can be used to document why hash verification isn't necessary (e.g., `"unverified:rolling release"`)
 
-#### `support_revision`
+#### `support-revision`
 
 The specific revision of a support package that should be used. By default, Briefcase will use the support package revision nominated by the application template. If you specify a support revision, that will override the revision nominated by the application template.
 
@@ -407,33 +407,33 @@ A file path or URL pointing at a [Cookiecutter](https://github.com/cookiecutter/
 
 If this setting is not provided, Briefcase will use a default template for the output format and Python version.
 
-#### `template_branch`
+#### `template-branch`
 
 The branch of the project template to use when generating the app. If the template is a local file, this attribute will be ignored. If not specified, Briefcase will use a branch matching the version of Briefcase that is being used (i.e., if you're using Briefcase 0.3.9, Briefcase will use the `v0.3.9` template branch when generating the app). If you're using a development version of Briefcase, Briefcase will use the `main` branch of the template.
 
-#### `template_hash`
+#### `template-hash`
 
-The expected commit hash of the template repository referenced by [`template`][] (or the branch referenced by [`template_branch`][]), in the form `sha1:<hexdigest>` (e.g. `sha1:e8082ea4d3310d7605e12f4ab1fa7ff7b637b974`). If a template or template branch is specified and a hash is provided, Briefcase will verify the hexdigest of template matches this hash, and raise an error if the hash doesn't match. If no hash is provided, a warning will be displayed.
+The expected commit hash of the template repository referenced by [`template`][] (or the branch referenced by [`template-branch`][]), in the form `sha1:<hexdigest>` (e.g. `sha1:e8082ea4d3310d7605e12f4ab1fa7ff7b637b974`). If a template or template branch is specified and a hash is provided, Briefcase will verify the hexdigest of template matches this hash, and raise an error if the hash doesn't match. If no hash is provided, a warning will be displayed.
 
 A hash algorithm of `unverified` can be used to explicitly declare that the hash should not be checked; the hash value will be ignored, and can be used to document why hash verification isn't necessary (e.g., `"unverified:template tracks main branch"`)
 
 The hash is only used if the template is specified as a Git URL. Templates specified as local file references will not be hash verified, even if the local file is a Git repository.
 
-#### `test_requires`
+#### `test-requires`
 
 A list of packages that are required for the test suite to run.
 
-Unlike most other keys in a configuration file, [`test_requires`][] is a *cumulative* setting. If an application defines requirements at the global level, application level, *and* platform level, the final set of requirements will be the *concatenation* of requirements from all levels, starting from least to most specific.
+Unlike most other keys in a configuration file, [`test-requires`][] is a *cumulative* setting. If an application defines requirements at the global level, application level, *and* platform level, the final set of requirements will be the *concatenation* of requirements from all levels, starting from least to most specific.
 
-The format for specifying requirements is determined by the [environment manager][env_manager] that is in use. For details on the format for specifying requirements, see the [environment management reference][environment-management].
+The format for specifying requirements is determined by the [environment manager][env-manager] that is in use. For details on the format for specifying requirements, see the [environment management reference][environment-management].
 
-#### `test_sources`
+#### `test-sources`
 
 A list of paths, relative to the `pyproject.toml` file, where test code for the application can be found. The contents of any named files or folders will be copied into the application bundle. Parent directories in any named path will not be included. For example, if you specify `src/myapp` as a source, the contents of the `myapp` folder will be copied into the application bundle; the `src` directory will not be reproduced.
 
 Test startup invokes the module `tests.<app_name>`. Therefore the tests sources must include at least one `tests` directory containing a Python file (or a folder containing a `__main__.py`) with the same name as the app.
 
-As with [`sources`][], [`test_sources`][] is a *cumulative* setting. If an application defines sources at the global level, application level, *and* platform level, the final set of sources will be the *concatenation* of test sources from all levels, starting from least to most specific.
+As with [`sources`][], [`test-sources`][] is a *cumulative* setting. If an application defines sources at the global level, application level, *and* platform level, the final set of sources will be the *concatenation* of test sources from all levels, starting from least to most specific.
 
 If directories with the same name are present, their contents are merged. If files with the same name are present, those from later entries in the concatenated list will take priority over earlier ones.
 
@@ -485,13 +485,13 @@ The use of permissions may also imply other settings in your app. See the indivi
 
 ## Document types
 
-Applications in a project can register themselves with the operating system as handlers for specific document types by adding a `document_type` configuration section for each document type the application can support. This section follows the format:
+Applications in a project can register themselves with the operating system as handlers for specific document types by adding a `document-type` configuration section for each document type the application can support. This section follows the format:
 
-> `[tool.briefcase.app.<app name>.document_type.<document type id>]`
+> `[tool.briefcase.app.<app name>.document-type.<document type id>]`
 
 or, for a platform-specific definition:
 
-> `[tool.briefcase.app.<app name>.<platform>.document_type.<document type id>]`
+> `[tool.briefcase.app.<app name>.<platform>.document-type.<document type id>]`
 
 The `document type id` is an identifier, in alphanumeric format.
 
@@ -547,13 +547,13 @@ Many of the keys that exist in Briefcase's configuration have analogous settings
 
 The following `[project]` metadata keys will be used by Briefcase if they are available:
 
-- `name` is normalized and maps to the Briefcase [`project_name`][] setting.
+- `name` is normalized and maps to the Briefcase [`project-name`][] setting.
 - `version` maps to the same key in Briefcase.
 - `license` and `license-files` map to the same key in Briefcase. Legacy formats for these keys will be [coerced into PEP 639 format][license-definitions].
 - `authors` maps to the same key in Briefcase.
 - `dependencies` maps to the Briefcase [`requires`][] setting. This is a cumulative setting; any packages defined in the [`requires`][] setting at the `[tool.briefcase]` level will be appended to the packages defined with `dependencies` at the `[project]` level.
 - `description` maps to the same key in Briefcase.
-- `test` in an `[project.optional-dependencies]` section maps to [`test_requires`][]., As with `dependencies`/[`requires`][], this is a cumulative setting.
+- `test` in an `[project.optional-dependencies]` section maps to [`test-requires`][]., As with `dependencies`/[`requires`][], this is a cumulative setting.
 - `homepage` in a `[project.urls]` section will be mapped to [`url`][].
 - `requires-python` will be used to validate the running Python interpreter's version against the requirement.
 

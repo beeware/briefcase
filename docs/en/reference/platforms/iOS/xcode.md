@@ -83,7 +83,7 @@ iOS projects do not support installer images.
 
 iOS allows for some customization of the colors used by your app:
 
-* [`splash_background_color`][] is the color of the splash background that displays while an app is loading.
+* [`splash-background-color`][] is the color of the splash background that displays while an app is loading.
 
 ## Additional options
 

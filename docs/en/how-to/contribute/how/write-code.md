@@ -50,7 +50,7 @@ To test a modified wizard template:
 
 Platform-specific templates are used when deploying a project to a specific platform. This will usually happen when you invoke `briefcase create`, but it can also happen as a result of calling `briefcase build`, `briefcase run`, or `briefcase package` if `briefcase create` hasn't been invoked. These templates define how an application is structured, configured, and built for a specific platform.
 
-Briefcase supports using a local copy of a template using the [`template`][] and [`template_branch`][] options. To test a modified platform template:
+Briefcase supports using a local copy of a template using the [`template`][] and [`template-branch`][] options. To test a modified platform template:
 
 1. Fork and clone the platform template repository you are working on (e.g., [this template](https://github.com/beeware/briefcase-macOS-app-template) for macOS apps).
 2. Make your changes in a local branch.

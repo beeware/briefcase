@@ -223,3 +223,57 @@ def test_parse_config_with_invalid_override(base_command):
                 "version": "not-a-version-number",
             },
         )
+
+
+def test_parse_config_with_hyphenated_override(base_command):
+    """Hyphenated command-line overrides are normalized without warning."""
+    filename = base_command.base_path / "pyproject.toml"
+    create_file(
+        filename,
+        """
+        [tool.briefcase]
+        project-name = "Sample project"
+        version = "1.2.3"
+        description = "A sample app"
+        bundle = "org.beeware"
+        license = "MIT"
+
+        [tool.briefcase.app.firstapp]
+        sources = ['src/firstapp']
+    """,
+    )
+
+    base_command.parse_config(filename, {"formal-name": "Override Name"})
+
+    assert base_command.apps["firstapp"].formal_name == "Override Name"
+
+
+def test_parse_config_with_conflicting_overrides(base_command):
+    """Conflicting hyphen and underscore CLI overrides raise BriefcaseConfigError."""
+    filename = base_command.base_path / "pyproject.toml"
+    create_file(
+        filename,
+        """
+        [tool.briefcase]
+        project-name = "Sample project"
+        version = "1.2.3"
+        description = "A sample app"
+        bundle = "org.beeware"
+        license = "MIT"
+
+        [tool.briefcase.app.firstapp]
+        sources = ['src/firstapp']
+    """,
+    )
+
+    with pytest.raises(
+        BriefcaseConfigError,
+        match=r"Configuration section command-line overrides defines both",
+    ):
+        base_command.parse_config(
+            filename,
+            {
+                "formal-name": "One",
+                "formal_name": "Two",
+            },
+        )

@@ -643,3 +643,33 @@ def test_finalized_attrs(create_command, first_app_config):
     assert finalized_config.debugger is debugger
     assert finalized_config.debugger_host == "some-host"
     assert finalized_config.debugger_port == 8765
+
+
+def test_hyphenated_target_properties(create_command, first_app_config):
+    """Hyphenated vendor and codename settings are normalized during finalization."""
+    create_command.target_image = "somevendor:surprising"
+    create_command.tools.docker = MagicMock()
+    create_command.target_glibc_version = MagicMock(return_value="2.42")
+    create_command.tools.docker.check_output.return_value = dedent(
+        """\
+        ID=somevendor
+        VERSION_CODENAME=surprising
+        ID_LIKE=debian
+        """
+    )
+
+    first_app_config.debian = {
+        "system-requires": ["base-dev"],
+    }
+    first_app_config.somevendor = {
+        "system-requires": ["vendor-dev"],
+        "system-runtime-requires": ["vendor-rt"],
+        "surprising": {
+            "system-requires": ["codename-dev"],
+        },
+    }
+
+    finalized_config = create_command.finalize_app_config(first_app_config)
+
+    assert finalized_config.system_requires == ["codename-dev"]
+    assert finalized_config.system_runtime_requires == ["vendor-rt"]
