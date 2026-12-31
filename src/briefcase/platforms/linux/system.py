@@ -25,6 +25,7 @@ from briefcase.config import (
     EnvManagerT,
     FinalizedAppConfig,
     merge_config,
+    normalize_config,
 )
 from briefcase.exceptions import BriefcaseCommandError, UnsupportedHostError
 from briefcase.integrations.docker import Docker, DockerAppContext
@@ -261,12 +262,19 @@ class LinuxSystemMixin(LinuxMixin):
             codename_config = {}
 
         # Copy all the specific configurations to the app config
-        for config in [
-            vendor_base_config,
-            vendor_config,
-            codename_config,
+        for section, config in [
+            (app.target_vendor_base, vendor_base_config),
+            (app.target_vendor, vendor_config),
+            (f"{app.target_vendor}.{app.target_codename}", codename_config),
         ]:
-            merge_config(app, config)
+            merge_config(
+                app,
+                normalize_config(
+                    config,
+                    f"[tool.briefcase.app.{app.app_name}.linux.system.{section}]",
+                    self.console,
+                ),
+            )
 
         app.glibc_version = self.target_glibc_version(app)
         self.console.verbose(f"Targeting glibc {app.glibc_version}")

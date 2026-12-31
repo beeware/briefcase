@@ -29,6 +29,8 @@ from briefcase.exceptions import BriefcaseConfigError
         (['key=[1, "two", true]'], {"key": [1, "two", True]}),
         # Dictionary
         (['key={a=1, b="two", c=true}'], {"key": {"a": 1, "b": "two", "c": True}}),
+        # Hyphenated key
+        (["formal-name='My App'"], {"formal-name": "My App"}),
         # Multiple values
         (
             [
@@ -72,6 +74,7 @@ def test_valid_overrides(overrides, values):
         (["multi.level.key=42"], r"Can't override multi-level configuration keys\."),
         # Key that can't be overridden
         (["app_name='foobar'"], r"The app name cannot be overridden\."),
+        (["app-name='foobar'"], r"The app name cannot be overridden\."),
     ],
 )
 def test_invalid_overrides(overrides, message):

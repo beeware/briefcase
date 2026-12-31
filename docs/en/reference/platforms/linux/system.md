@@ -89,7 +89,7 @@ Linux System packages do not support splash screens or installer images.
 
 The Linux system app template includes a `LICENSE` and `CHANGELOG` file, with stub content. When the application is generated from template, Briefcase will look in the project root folder (i.e., the folder that contains your `pyproject.toml`) for files with the same name. If these files are found, they will be copied into your project. You should ensure these files are complete and correct before publishing your app.
 
-The Linux system app template also includes an initial draft manfile for your app. This manfile will be populated with the [`description`][] and [`long_description`][] of your app. You may wish to add more details on app usage. If you need full control over the man page content, you can provide your own troff-formatted man page using the [`man_page`][] configuration option.
+The Linux system app template also includes an initial draft manfile for your app. This manfile will be populated with the [`description`][] and [`long-description`][] of your app. You may wish to add more details on app usage. If you need full control over the man page content, you can provide your own troff-formatted man page using the [`man_page`][] configuration option.
 
 ## Code signing
 
@@ -228,11 +228,11 @@ USER brutus
 
 ### Local path references and Docker builds
 
-Docker builds are not able to reference local paths in the [`requires`][] and [`requirement_installer_args`][] configurations. This is because the Docker container only has access to specific file paths on the host system. See [issue \#2018](https://github.com/beeware/briefcase/issues/2081) for more discussion of the problem, and some possible workarounds.
+Docker builds are not able to reference local paths in the [`requires`][] and [`requirement-installer-args`][] configurations. This is because the Docker container only has access to specific file paths on the host system. See [issue \#2018](https://github.com/beeware/briefcase/issues/2081) for more discussion of the problem, and some possible workarounds.
 
 ### Environment managers and Docker builds
 
-If an application defines the use of an environment manager (using the [`env_manager`][] setting), and Docker is used to build the application, the environment manager will be ignored, and raw `pip` installs will be used.
+If an application defines the use of an environment manager (using the [`env-manager`][] setting), and Docker is used to build the application, the environment manager will be ignored, and raw `pip` installs will be used.
 
 ### Interpreting authors as package maintainers
 

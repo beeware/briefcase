@@ -31,6 +31,7 @@ from briefcase.config import (
     EnvManagerT,
     FinalizedAppConfig,
     GlobalConfig,
+    normalize_config,
     parse_config,
 )
 from briefcase.console import MAX_TEXT_WIDTH, Console
@@ -118,7 +119,7 @@ def parse_config_overrides(config_overrides: list[str] | None) -> dict[str, Any]
                     raise BriefcaseConfigError(
                         "Can't override multi-level configuration keys."
                     )
-                elif key == "app_name":
+                elif key.strip().replace("-", "_") == "app_name":
                     raise BriefcaseConfigError("The app name cannot be overridden.")
 
                 # Now actually parse the value
@@ -1232,6 +1233,12 @@ any compatibility problems, and then add the compatibility declaration.
                 platform=self.platform,
                 output_format=self.output_format,
                 console=self.console,
+            )
+
+            overrides = normalize_config(
+                overrides,
+                "command-line overrides",
+                self.console,
             )
 
             # Create the global config

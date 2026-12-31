@@ -8,7 +8,7 @@ Briefcase refers to this mode of Briefcase usage as packaging an "external app".
 
 ## Configuring an external app
 
-The process of configuring an external app is mostly the same as a normal Briefcase app, with one important difference: you do *not* define a [`sources`][] entry, but instead define an [`external_package_path`][]. This should be the content produced by your build tool that you want to distribute to end users.
+The process of configuring an external app is mostly the same as a normal Briefcase app, with one important difference: you do *not* define a [`sources`][] entry, but instead define an [`external-package-path`][]. This should be the content produced by your build tool that you want to distribute to end users.
 
 The following would be a minimal `pyproject.toml` configuration for an external app called "Hello World":
 
@@ -29,11 +29,11 @@ The following would be a minimal `pyproject.toml` configuration for an external 
     [tool.briefcase.app.helloworld.windows]
     external_package_path = "..."
 
-The required format for [`external_package_path`][] is different on each platform.
+The required format for [`external-package-path`][] is different on each platform.
 
 ### macOS
 
-On macOS, the [`external_package_path`][] should be the location of the `.app` bundle that you want to distribute to users. The configured [`formal_name`][] must match the name of the app bundle (e.g., `Hello World.app` should use a formal name of `Hello World`); the [`app_name`][] will be used for the shortcut installed in `/usr/local/bin` when creating a [console app][cli-apps].
+On macOS, the [`external-package-path`][] should be the location of the `.app` bundle that you want to distribute to users. The configured [`formal-name`][] must match the name of the app bundle (e.g., `Hello World.app` should use a formal name of `Hello World`); the [`app_name`][] will be used for the shortcut installed in `/usr/local/bin` when creating a [console app][cli-apps].
 
 Briefcase will sign and notarize the app bundle, as well as any DMG or PKG file that is produced.
 
@@ -41,13 +41,13 @@ External macOS apps must be full macOS app bundles. Briefcase cannot be used to 
 
 ### Linux
 
-On Linux, the [`external_package_path`][] should be a path that contains the root of a installation tree to be packaged. If you define an `external_package_path` of `external`, it is assumed that `external/usr/bin/<app_name>` will be the executable for your application, which will be installed as `/usr/bin/<app_name>`. Any other content that should be installed as part of your app should be included in the tree contained under `external`.
+On Linux, the [`external-package-path`][] should be a path that contains the root of a installation tree to be packaged. If you define an `external_package_path` of `external`, it is assumed that `external/usr/bin/<app_name>` will be the executable for your application, which will be installed as `/usr/bin/<app_name>`. Any other content that should be installed as part of your app should be included in the tree contained under `external`.
 
 Although it is not possible to specify [`requires`][] for external applications, external Linux applications *must* define [`system_runtime_requires`][]. These requirements are used to define system-level requirements in the generated system packages.
 
 ### Windows
 
-On Windows, the [`external_package_path`][] should be the directory that contains all the content to be installed into the end-user's Program Files directory. By default, it is assumed that the executable used to launch the app is named `<external_package_path>/<formal_name>.exe` (or `<external_package_path>/<app_name>.exe` for a [console app][cli-apps]). If this is not the name or path to your executable, you can define [`external_package_executable_path`][] to define the path inside `external_package_path` to your executable binary. For example, an `external_package_path` value of `external`, and an `external_package_executable_path` value of `somewhere/myapp.exe`, would define that `external/somewhere/myapp.exe` is the executable that should be installed as the application shortcut.
+On Windows, the [`external-package-path`][] should be the directory that contains all the content to be installed into the end-user's Program Files directory. By default, it is assumed that the executable used to launch the app is named `<external_package_path>/<formal_name>.exe` (or `<external_package_path>/<app_name>.exe` for a [console app][cli-apps]). If this is not the name or path to your executable, you can define [`external-package-executable-path`][] to define the path inside `external_package_path` to your executable binary. For example, an `external_package_path` value of `external`, and an `external_package_executable_path` value of `somewhere/myapp.exe`, would define that `external/somewhere/myapp.exe` is the executable that should be installed as the application shortcut.
 
 ## Customizing packaging metadata
 

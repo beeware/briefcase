@@ -1,6 +1,6 @@
 import subprocess
 from email.message import Message
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from build import BuildBackendException
@@ -893,7 +893,7 @@ def test_long_description_warning(tmp_path):
     warning_text = console.warning_banner.call_args[0][1]
     assert "my_app" in warning_text
     assert str(len(long_description)) in warning_text
-    assert "long_description" in warning_text
+    assert "long-description" in warning_text
 
 
 def test_short_description_no_warning(tmp_path):
@@ -1893,3 +1893,341 @@ def test_deprecated_author_email_with_explicit_authors(tmp_path):
         match=r"The configuration defines both `authors` and the deprecated",
     ):
         parse_config(config_file, platform="macOS", output_format="app", console=Mock())
+
+
+def test_hyphenated_keys_across_all_sections(tmp_path):
+    """Hyphenated setting names work cleanly across all sections with no warnings."""
+    create_file(tmp_path / "LICENSE", "MIT License\n")
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [project]
+        name = "awesome-project"
+        version = "1.2.3"
+        requires-python = ">=3.11"
+        license = "MIT"
+        license-files = ["LICENSE"]
+        dependencies = ["pkg-a"]
+
+        [project.optional-dependencies]
+        test = ["pytest"]
+
+        [tool.briefcase]
+        project-name = "awesome-app"
+        default-app = "awesome"
+        env-manager = "uv"
+        bundle = "com.example"
+        test-requires = ["global-test"]
+        test-sources = ["tests/global"]
+
+        [tool.briefcase.app.awesome]
+        formal-name = "Awesome App"
+        description = "An awesome app"
+        sources = ["src/awesome"]
+        cleanup-paths = ["build/extra"]
+        test-requires = ["app-test"]
+        test-sources = ["tests/app"]
+
+        [tool.briefcase.app.awesome.document-type.doc]
+        extension = "awe"
+        description = "Awesome document"
+        mime_type = "application/x-awesome"
+
+        [tool.briefcase.app.awesome.macOS]
+        min-os-version = "12.0"
+        test-requires = ["platform-test"]
+
+        [tool.briefcase.app.awesome.macOS.app]
+        stub-binary = "https://example.com/stub"
+        test-requires = ["format-test"]
+        """,
+    )
+
+    console = Mock()
+    global_config, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert global_config["project_name"] == "awesome-app"
+    assert global_config["default_app"] == "awesome"
+    assert global_config["env_manager"] == "uv"
+    assert global_config["requires_python"] == ">=3.11"
+    assert global_config["requires"] == ["pkg-a"]
+    assert global_config["test_requires"] == ["pytest", "global-test"]
+    assert global_config["test_sources"] == ["tests/global"]
+
+    app = apps["awesome"]
+    assert app["formal_name"] == "Awesome App"
+    assert app["cleanup_paths"] == ["build/extra"]
+    assert app["license"] == "MIT"
+    assert app["license_files"] == ["LICENSE"]
+    assert app["min_os_version"] == "12.0"
+    assert app["stub_binary"] == "https://example.com/stub"
+    assert app["test_requires"] == [
+        "pytest",
+        "global-test",
+        "app-test",
+        "platform-test",
+        "format-test",
+    ]
+    assert app["test_sources"] == ["tests/global", "tests/app"]
+    assert app["document_type"] == {
+        "doc": {
+            "extension": "awe",
+            "description": "Awesome document",
+            "mime_type": "application/x-awesome",
+        }
+    }
+    console.warning.assert_not_called()
+    console.warning_banner.assert_not_called()
+
+
+def test_underscore_pep621_keys_warn_and_merge(tmp_path):
+    """Underscore PEP 621 keys are accepted, merged, and emit a deprecation warning."""
+    create_file(tmp_path / "LICENSE", "MIT License\n")
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [project]
+        name = "awesome-project"
+        version = "1.2.3"
+        requires_python = ">=3.11"
+        license = "MIT"
+        license_files = ["LICENSE"]
+
+        [project.optional_dependencies]
+        test = ["pytest"]
+
+        [tool.briefcase]
+        bundle = "com.example"
+
+        [tool.briefcase.app.awesome]
+        description = "An awesome app"
+        """,
+    )
+
+    console = Mock()
+    global_config, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert global_config["requires_python"] == ">=3.11"
+    assert global_config["license_files"] == ["LICENSE"]
+    assert global_config["test_requires"] == ["pytest"]
+    assert apps["awesome"]["license_files"] == ["LICENSE"]
+    console.warning.assert_called_once_with(
+        "WARNING: Configuration section [project] uses deprecated underscore "
+        "setting name(s): 'license_files' -> 'license-files', "
+        "'optional_dependencies' -> 'optional-dependencies', "
+        "'requires_python' -> 'requires-python'. Use hyphenated names instead."
+    )
+
+
+def test_underscore_keys_warn_per_section(tmp_path):
+    """Underscore keys emit a deprecation warning for each section using them."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project_name = "awesome-app"
+        bundle = "com.example"
+        license = "MIT"
+
+        [tool.briefcase.app.awesome]
+        formal_name = "Awesome App"
+        description = "An awesome app"
+
+        [tool.briefcase.app.awesome.macOS]
+        min_os_version = "12.0"
+
+        [tool.briefcase.app.awesome.macOS.app]
+        stub_binary = "https://example.com/stub"
+        """,
+    )
+
+    console = Mock()
+    _, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert apps["awesome"]["project_name"] == "awesome-app"
+    assert apps["awesome"]["formal_name"] == "Awesome App"
+    assert apps["awesome"]["min_os_version"] == "12.0"
+    assert apps["awesome"]["stub_binary"] == "https://example.com/stub"
+    assert console.warning.call_count == 4
+    sections_warned = [call.args[0] for call in console.warning.call_args_list]
+    assert any(
+        "[tool.briefcase]" in msg and "'project_name'" in msg for msg in sections_warned
+    )
+    assert any(
+        "[tool.briefcase.app.awesome]" in msg and "'formal_name'" in msg
+        for msg in sections_warned
+    )
+    assert any(
+        "[tool.briefcase.app.awesome.macOS]" in msg and "'min_os_version'" in msg
+        for msg in sections_warned
+    )
+    assert any(
+        "[tool.briefcase.app.awesome.macOS.app]" in msg and "'stub_binary'" in msg
+        for msg in sections_warned
+    )
+
+
+@pytest.mark.parametrize(
+    ("toml_content", "expected_section"),
+    [
+        (
+            """
+            [tool.briefcase]
+            project-name = "a"
+            project_name = "b"
+            license = "MIT"
+            [tool.briefcase.app.awesome]
+            """,
+            r"\[tool\.briefcase\]",
+        ),
+        (
+            """
+            [project]
+            name = "demo"
+            requires-python = ">=3.11"
+            requires_python = ">=3.12"
+            [tool.briefcase]
+            license = "MIT"
+            [tool.briefcase.app.awesome]
+            """,
+            r"\[project\]",
+        ),
+        (
+            """
+            [tool.briefcase]
+            license = "MIT"
+            [tool.briefcase.app.awesome]
+            formal-name = "A"
+            formal_name = "B"
+            """,
+            r"\[tool\.briefcase\.app\.awesome\]",
+        ),
+        (
+            """
+            [tool.briefcase]
+            license = "MIT"
+            [tool.briefcase.app.awesome.macOS]
+            min-os-version = "12.0"
+            min_os_version = "13.0"
+            """,
+            r"\[tool\.briefcase\.app\.awesome\.macOS\]",
+        ),
+        (
+            """
+            [tool.briefcase]
+            license = "MIT"
+            [tool.briefcase.app.awesome.macOS.app]
+            test-requires = ["a"]
+            test_requires = ["b"]
+            """,
+            r"\[tool\.briefcase\.app\.awesome\.macOS\.app\]",
+        ),
+    ],
+)
+def test_conflicting_hyphen_and_underscore_keys(
+    tmp_path,
+    toml_content,
+    expected_section,
+):
+    """Conflicting hyphen and underscore keys raise an error in any section."""
+    config_file = create_file(tmp_path / "pyproject.toml", toml_content)
+
+    with pytest.raises(
+        BriefcaseConfigError,
+        match=rf"Configuration section {expected_section} defines both",
+    ):
+        parse_config(
+            config_file,
+            platform="macOS",
+            output_format="app",
+            console=Mock(),
+        )
+
+
+def test_dynamic_pep621_hyphenated_metadata(tmp_path, monkeypatch):
+    """Dynamic PEP 621 metadata with hyphenated keys is normalized before merging."""
+    metadata = Message()
+    metadata["Name"] = "awesome-project"
+    metadata["Version"] = "2.0.0"
+    metadata["Requires-Python"] = ">=3.11"
+    metadata["License-Expression"] = "MIT"
+
+    monkeypatch.setattr(
+        "briefcase.config.project_wheel_metadata",
+        lambda base_path, isolated: metadata,
+    )
+
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [project]
+        name = "awesome-project"
+        dynamic = ["version", "requires-python", "license"]
+
+        [tool.briefcase]
+        bundle = "com.example"
+
+        [tool.briefcase.app.awesome]
+        description = "Dynamic app"
+        """,
+    )
+
+    console = MagicMock()
+    global_config, apps = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert global_config["version"] == "2.0.0"
+    assert global_config["requires_python"] == ">=3.11"
+    assert apps["awesome"]["license"] == "MIT"
+    console.warning.assert_not_called()
+
+
+def test_hyphenated_deprecated_author_email_config(tmp_path):
+    """The deprecated author-email setting is normalized and coerced cleanly."""
+    config_file = create_file(
+        tmp_path / "pyproject.toml",
+        """
+        [tool.briefcase]
+        project-name = "awesome-app"
+        bundle = "com.example"
+        version = "1.2.3"
+        license = "MIT"
+        author-email = "jane@example.com"
+
+        [tool.briefcase.app.awesome]
+        """,
+    )
+
+    console = Mock()
+    global_config, _ = parse_config(
+        config_file,
+        platform="macOS",
+        output_format="app",
+        console=console,
+    )
+
+    assert global_config["authors"] == [{"email": "jane@example.com"}]
+    console.warning.assert_not_called()
+    console.warning_banner.assert_called_once_with(
+        "Deprecated author configuration",
+        PartialMatchString('{email = "jane@example.com"},'),
+    )
