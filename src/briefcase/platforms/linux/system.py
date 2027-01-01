@@ -1494,8 +1494,7 @@ class LinuxSystemPackageCommand(
                         f"Release:        {getattr(app, 'revision', 1)}%{{?dist}}",
                         f"Summary:        {app.description}",
                         "",
-                        # TODO: Add license information (see #1829)
-                        "License:        Unknown",
+                        f"License:        {app.license or 'Unknown'}",
                         f"URL:            {app.url}",
                         "Source0:        %{name}-%{version}.tar.gz",
                         "",
@@ -1672,7 +1671,7 @@ no extension).
                             f'pkgdesc="{app.description}"',
                             f"arch=('{self.pkg_abi(app)}')",
                             f'url="{app.url}"',
-                            "license=('Unknown')",
+                            f"license=('{app.license or 'Unknown'}')",
                             f"depends=({system_runtime_requires})",
                             "changelog=CHANGELOG",
                             'source=("$pkgname-$pkgver.tar.gz")',

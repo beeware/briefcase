@@ -204,7 +204,7 @@ def test_pkg_package(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('Unknown')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -299,7 +299,7 @@ def test_pkg_re_package(package_command, first_app_pkg, mock_gpg, tmp_path):
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('Unknown')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -417,7 +417,7 @@ def test_pkg_package_extra_requirements(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('Unknown')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3' 'first' 'second')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -482,7 +482,7 @@ def test_pkg_package_multiple_authors(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('Unknown')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -600,7 +600,7 @@ def test_external_pkg_package(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('Unknown')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -660,3 +660,31 @@ def test_external_pkg_package(
         bundle_path / "pkgbuild/first-app-0.0.1-1-wonky.pkg.tar.zst",
         tmp_path / "base_path/dist/first-app-0.0.1-1-wonky.pkg.tar.zst",
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Can't build PKGs on Windows")
+@pytest.mark.parametrize(
+    ("license_value", "expected"),
+    [
+        (None, "Unknown"),
+        ("MIT", "MIT"),
+        ("MIT OR Apache-2.0", "MIT OR Apache-2.0"),
+        ("LicenseRef-Proprietary", "LicenseRef-Proprietary"),
+    ],
+)
+def test_pkg_package_license_values(
+    package_command,
+    first_app_pkg,
+    mock_gpg,
+    tmp_path,
+    license_value,
+    expected,
+):
+    """The PKGBUILD license field reflects app.license, falling back to Unknown."""
+    bundle_path = tmp_path / "base_path/build/first-app/somevendor/surprising"
+    first_app_pkg.license = license_value
+
+    package_command.package_app(first_app_pkg)
+
+    pkgbuild_content = (bundle_path / "pkgbuild/PKGBUILD").read_text(encoding="utf-8")
+    assert f"\nlicense=('{expected}')\n" in pkgbuild_content

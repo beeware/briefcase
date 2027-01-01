@@ -216,7 +216,7 @@ def test_rpm_package(
             Release:        1%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        Unknown
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -361,7 +361,7 @@ def test_rpm_re_package(package_command, first_app_rpm, mock_gpg, tmp_path):
             Release:        1%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        Unknown
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -529,7 +529,7 @@ def test_rpm_package_extra_requirements(
             Release:        42%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        Unknown
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -732,7 +732,7 @@ def test_external_rpm_package(
             Release:        1%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        Unknown
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -830,3 +830,33 @@ def test_external_rpm_package(
         / "first-app-0.0.1-1.fcXX.wonky.rpm",
         tmp_path / "base_path/dist/first-app-0.0.1-1.fcXX.wonky.rpm",
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Can't build RPMs on Windows")
+@pytest.mark.parametrize(
+    ("license_value", "expected"),
+    [
+        (None, "Unknown"),
+        ("MIT", "MIT"),
+        ("MIT OR Apache-2.0", "MIT OR Apache-2.0"),
+        ("LicenseRef-Proprietary", "LicenseRef-Proprietary"),
+    ],
+)
+def test_rpm_package_license_values(
+    package_command,
+    first_app_rpm,
+    mock_gpg,
+    tmp_path,
+    license_value,
+    expected,
+):
+    """The RPM spec License field reflects app.license, falling back to Unknown."""
+    bundle_path = tmp_path / "base_path/build/first-app/somevendor/surprising"
+    first_app_rpm.license = license_value
+
+    package_command.package_app(first_app_rpm)
+
+    spec_content = (bundle_path / "rpmbuild/SPECS/first-app.spec").read_text(
+        encoding="utf-8"
+    )
+    assert f"\nLicense:        {expected}\n" in spec_content
