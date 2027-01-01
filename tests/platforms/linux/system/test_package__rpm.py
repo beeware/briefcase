@@ -216,7 +216,7 @@ def test_rpm_package(
             Release:        1%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        MIT
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -361,7 +361,7 @@ def test_rpm_re_package(package_command, first_app_rpm, mock_gpg, tmp_path):
             Release:        1%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        MIT
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -529,7 +529,7 @@ def test_rpm_package_extra_requirements(
             Release:        42%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        MIT
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -732,7 +732,7 @@ def test_external_rpm_package(
             Release:        1%{?dist}
             Summary:        The first simple app \\ demonstration
 
-            License:        MIT
+            License:        LicenseRef-CustomLicense
             URL:            https://example.com/first-app
             Source0:        %{name}-%{version}.tar.gz
 
@@ -837,6 +837,7 @@ def test_external_rpm_package(
     ("license_value", "expected"),
     [
         (None, "Unknown"),
+        ("MIT", "MIT"),
         ("MIT OR Apache-2.0", "MIT OR Apache-2.0"),
         ("LicenseRef-Proprietary", "LicenseRef-Proprietary"),
     ],

@@ -204,7 +204,7 @@ def test_pkg_package(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('MIT')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -299,7 +299,7 @@ def test_pkg_re_package(package_command, first_app_pkg, mock_gpg, tmp_path):
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('MIT')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -417,7 +417,7 @@ def test_pkg_package_extra_requirements(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('MIT')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3' 'first' 'second')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -482,7 +482,7 @@ def test_pkg_package_multiple_authors(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('MIT')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -600,7 +600,7 @@ def test_external_pkg_package(
             pkgdesc="Description for the app"
             arch=('wonky')
             url="https://example.com/first-app"
-            license=('MIT')
+            license=('LicenseRef-CustomLicense')
             depends=('glibc>=2.99' 'python3')
             changelog=CHANGELOG
             source=("$pkgname-$pkgver.tar.gz")
@@ -667,6 +667,7 @@ def test_external_pkg_package(
     ("license_value", "expected"),
     [
         (None, "Unknown"),
+        ("MIT", "MIT"),
         ("MIT OR Apache-2.0", "MIT OR Apache-2.0"),
         ("LicenseRef-Proprietary", "LicenseRef-Proprietary"),
     ],
