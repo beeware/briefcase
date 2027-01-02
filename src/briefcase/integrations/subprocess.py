@@ -389,9 +389,15 @@ class Subprocess(Tool):
             # `sys.__stdout__` is used because Rich captures and redirects `sys.stdout`.
             # The fallback to "UTF-8" is needed to catch the case where stdout is
             # redirected to a non-tty (e.g. during pytest conditions).
-            kwargs.setdefault(
-                "encoding", os.device_encoding(sys.__stdout__.fileno()) or "UTF-8"
-            )
+            if "encoding" not in kwargs:
+                # `sys.__stdout__` can be None in GUI or embedded hosts (e.g., pythonw).
+                if sys.__stdout__ is not None:
+                    default_encoding = (
+                        os.device_encoding(sys.__stdout__.fileno()) or "UTF-8"
+                    )
+                else:
+                    default_encoding = "UTF-8"
+                kwargs["encoding"] = default_encoding
 
             # Use relaxed output decoding by default.
             # subprocess defaults to "strict" handling for errors arising from decoding
