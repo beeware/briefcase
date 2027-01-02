@@ -639,6 +639,9 @@ class Subprocess(Tool):
             if process.stderr and kwargs["stderr"] != subprocess.STDOUT:
                 stderr = process.stderr.read()
         return_code = process.poll()
+        # stdout has already been streamed (and logged); but if stderr was captured
+        # separately, it hasn't been logged yet.
+        self._log_output("", stderr)
         self._log_return_code(return_code)
 
         if check and return_code:

@@ -237,6 +237,31 @@ def test_calledprocesserror_exception_logging(mock_sub, sleep_zero, capsys):
     assert capsys.readouterr().out == expected_output
 
 
+def test_calledprocesserror_stderr_logging(
+    mock_sub,
+    streaming_process,
+    sleep_zero,
+    capsys,
+):
+    """If stderr is captured separately, it is logged, but not shown to the user."""
+    streaming_process.stderr.read.return_value = "error line 1\nerror line 2\n"
+
+    with pytest.raises(CalledProcessError) as exc_info:
+        mock_sub.run(["hello", "world"], check=True, stderr=subprocess.PIPE)
+
+    # The captured stderr is available to the caller
+    assert exc_info.value.stderr == "error line 1\nerror line 2\n"
+
+    # The captured stderr isn't displayed on the console...
+    assert "error line" not in capsys.readouterr().out
+
+    # ...but it is included in the log.
+    log = mock_sub.tools.console.export_log()
+    assert ">>> Command Error Output (stderr):" in log
+    assert ">>>     error line 1" in log
+    assert ">>>     error line 2" in log
+
+
 @pytest.mark.parametrize(
     ("in_kwargs", "kwargs"),
     [
